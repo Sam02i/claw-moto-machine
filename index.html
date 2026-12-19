@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#170d24" />
+    <title>Claw Machine</title>
+    <link rel="preload" as="image" href="/assets/machine.webp" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main class="stage">
+      <div class="machine" id="machine">
+        <!-- glass window: everything inside is clipped to it -->
+        <div class="play" id="play">
+          <canvas class="machine-3d" id="machine-3d" aria-label="Three dimensional claw machine prize compartment"></canvas>
+          <div class="shadow" id="shadow"></div>
+          <canvas class="rope" id="rope"></canvas>
+          <div class="prizes" id="prizes" aria-hidden="true"></div>
+
+          <div class="claw" id="claw">
+            <div class="claw-art" role="img" aria-label="Photorealistic three-pronged metal claw">
+              <img src="/assets/claw.webp" alt="" draggable="false" />
+            </div>
+          </div>
+          <div class="carried-prize" id="carried-prize" aria-hidden="true"></div>
+
+          <!-- polish layers that sit on top, like the glass -->
+          <div class="fx floor"></div>
+          <div class="fx glow"></div>
+          <div class="fx vignette"></div>
+          <div class="fx sheen"></div>
+        </div>
+        <div class="control-hint" aria-hidden="true">← → move <span>·</span> W / S depth <span>·</span> ↑ ↓ lift <span>·</span> Space grab <span>·</span> R view</div>
+        <button class="sound-toggle" id="sound-toggle" type="button" aria-pressed="false" aria-label="Turn machine sounds on">♫ SOUND OFF</button>
+        <button class="message-maker-trigger" id="add-message-ball" type="button">＋ Add a message ball</button>
+      </div>
+    </main>
+
+    <section class="note-dialog" id="message-composer" hidden role="dialog" aria-modal="true" aria-labelledby="composer-title">
+      <div class="note-card customizer-card">
+        <button class="dialog-close" type="button" data-close-dialog aria-label="Close">×</button>
+        <p class="eyebrow">Make a little something to pass along</p>
+        <h1 id="composer-title">Your blank receipt</h1>
+        <form id="message-form">
+          <div class="customizer-workspace">
+            <article class="receipt-paper editor-paper" id="receipt-editor" aria-label="Editable encouragement receipt">
+              <div class="receipt-content editor-receipt-content">
+                <p class="receipt-title">YOU ARE...</p>
+                <textarea id="custom-message" maxlength="120" required placeholder="Write a little reminder here…"></textarea>
+                <div class="receipt-total"><span>TOTAL</span><strong>PRICELESS</strong></div>
+                <div class="receipt-rule"></div>
+                <p class="receipt-reminder">PLEASE REMEMBER THIS EVERY DAY</p>
+                <div class="receipt-barcode" aria-hidden="true"></div>
+                <p class="receipt-footer">A LITTLE NOTE TO PASS ALONG</p>
+              </div>
+              <div class="receipt-stickers" id="editor-stickers" aria-label="Stickers on your receipt"></div>
+            </article>
+            <aside class="sticker-tray">
+              <div class="sticker-tray-heading">FREEBIE STICKERS</div>
+              <p>Click to add, or drag as many as you like onto your receipt.</p>
+              <div class="sticker-grid" id="sticker-picker" role="group" aria-label="Freebie sticker options"></div>
+            </aside>
+          </div>
+          <div class="customizer-actions">
+            <p class="small-note">Your finished message ball will tumble into the front of the pit.</p>
+            <button class="primary-button" type="submit">Drop my message ball</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section class="note-dialog ball-reveal" id="prize-reveal" hidden role="dialog" aria-modal="true" aria-label="Prize ball and message receipt">
+      <div class="ball-open-stage" id="ball-open-stage">
+        <div class="ball-3d-view" id="ball-view" role="button" tabindex="0" aria-label="Drag to rotate the 3D glass ball. Double-tap to twist it open.">
+          <canvas id="ball-canvas" aria-label="Interactive 3D glass prize ball"></canvas>
+        </div>
+        <p class="ball-open-hint">DRAG TO ROTATE <span>·</span> DOUBLE-TAP TO OPEN</p>
+      </div>
+      <article class="receipt-paper reveal-paper" id="receipt-paper" aria-label="Your encouragement receipt">
+        <div class="receipt-content reveal-receipt-content">
+          <p class="receipt-title">YOU ARE...</p>
+          <p class="receipt-message" id="revealed-message"></p>
+          <div class="receipt-total"><span>TOTAL</span><strong>PRICELESS</strong></div>
+          <div class="receipt-rule"></div>
+          <p class="receipt-reminder">PLEASE REMEMBER THIS EVERY DAY</p>
+          <div class="receipt-barcode" aria-hidden="true"></div>
+          <p class="receipt-footer">A LITTLE LUCKY CLAW REMINDER</p>
+          <div class="receipt-actions">
+            <button type="button" data-close-dialog>KEEP PLAYING</button>
+            <button type="button" id="pass-it-forward">PASS IT FORWARD</button>
+          </div>
+        </div>
+        <div class="receipt-stickers" id="reveal-stickers" aria-hidden="true"></div>
+      </article>
+    </section>
+
+    <section class="note-dialog bunny-reveal" id="bunny-reveal" hidden role="dialog" aria-modal="true" aria-label="Bunny prize">
+      <img src="/assets/bunny.png" alt="Cream plush bunny prize" draggable="false" />
+    </section>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
