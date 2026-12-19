@@ -701,7 +701,9 @@ export class ClawMachine3D {
     this.head.rotation.set(tiltX, 0, tiltZ);
     for (let i = 0; i < this.prongPivots.length; i++) {
       const prong = this.prongPivots[i];
-      prong.scale.set(0.42 + this.prongOpen * 0.58, 1, 1);
+      // Close to a ball-sized cradle so the silver prongs visibly support a
+      // captured sphere instead of shrinking through its centerline.
+      prong.scale.set(0.58 + this.prongOpen * 0.42, 1, 1);
       prong.rotation.y = i * Math.PI * 2 / 3 + this.swingZ * 0.18;
     }
     if (this.captured) {
