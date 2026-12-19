@@ -3,7 +3,7 @@ import * as CANNON from "cannon-es";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import redGlassArtwork from "../assets/red-glass.png";
 import pinkGlassArtwork from "../assets/pink-glass.png";
-import bunnyArtwork from "../assets/bunny.png";
+import bunnyArtwork from "../assets/bunny-cgi.png";
 
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const smooth = (t) => t * t * (3 - 2 * t);
