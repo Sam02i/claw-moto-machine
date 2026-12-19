@@ -87,6 +87,8 @@ export class ClawMachine3D {
     this.swingVZ = 0;
     this.prongOpen = 1;
     this.captured = null;
+    this.pendingCapture = null;
+    this.captureStart = null;
     this.deliveryTime = 0;
     this.accumulator = 0;
     this.previousFrame = 0;
@@ -520,32 +522,31 @@ export class ClawMachine3D {
     this.playMechanicalSound("close");
     this.mode = "closing";
     this.closeElapsed = 0;
-    const centerY = this.clawY - 0.92;
+    this.pendingCapture = null;
+    const centerY = this.clawY - 1.04;
     const candidates = this.prizes.map((prize) => {
       const b = prize.body;
       const dx = b.position.x - this.clawX;
       const dz = b.position.z - this.clawZ;
       const dy = b.position.y - centerY;
       const radial = Math.hypot(dx, dz);
-      const distance = Math.hypot(radial, dy * 0.88);
-      return { prize, radial, dy, distance };
-    }).filter(({ prize, radial, dy }) => !prize.held && prize.body.type === CANNON.Body.DYNAMIC && radial < 0.62 + prize.radius && Math.abs(dy) < 0.39 + prize.radius)
+      const verticalError = dy + prize.radius;
+      const distance = Math.hypot(radial * 1.12, verticalError);
+      return { prize, radial, verticalError, distance };
+    }).filter(({ prize, radial, verticalError }) => !prize.held && prize.body.type === CANNON.Body.DYNAMIC && radial < 0.54 && Math.abs(verticalError) < 0.24)
       .sort((a, b) => a.distance - b.distance);
     const target = candidates[0];
     if (!target) return;
-    const quality = clamp(1 - target.distance / 0.98, 0, 1);
+    const quality = clamp(1 - target.distance / 0.6, 0, 1);
     const chance = clamp(0.2 + quality * 0.65 + (target.prize.type === "bunny" ? -0.08 : 0), 0.12, 0.88);
     if (Math.random() < chance) {
-      this.captured = target.prize;
-      this.captured.held = true;
-      this.captured.body.type = CANNON.Body.KINEMATIC;
-      this.captured.body.mass = 0;
-      this.captured.body.updateMassProperties();
-      this.carryOffset = new THREE.Vector3(
-        this.captured.body.position.x - this.clawX,
-        this.captured.body.position.y - (this.clawY - 0.92),
-        this.captured.body.position.z - this.clawZ,
-      );
+      this.pendingCapture = target.prize;
+      this.pendingCapture.held = true;
+      this.pendingCapture.body.type = CANNON.Body.KINEMATIC;
+      this.pendingCapture.body.mass = 0;
+      this.pendingCapture.body.updateMassProperties();
+      this.pendingCapture.body.velocity.setZero();
+      this.captureStart = this.pendingCapture.body.position.clone();
     }
   }
 
@@ -590,7 +591,20 @@ export class ClawMachine3D {
     if (this.mode === "closing") {
       this.closeElapsed += dt;
       this.prongOpen = Math.max(0.12, 1 - this.closeElapsed / 0.34);
+      if (this.pendingCapture) {
+        const catchProgress = smooth(clamp((this.closeElapsed - 0.07) / 0.27, 0, 1));
+        const body = this.pendingCapture.body;
+        body.position.set(
+          THREE.MathUtils.lerp(this.captureStart.x, this.clawX, catchProgress),
+          THREE.MathUtils.lerp(this.captureStart.y, this.clawY - 1.04, catchProgress),
+          THREE.MathUtils.lerp(this.captureStart.z, this.clawZ, catchProgress),
+        );
+      }
       if (this.closeElapsed >= 0.34) {
+        this.captured = this.pendingCapture;
+        this.pendingCapture = null;
+        this.captureStart = null;
+        this.carryOffset = new THREE.Vector3(0, -0.12, 0);
         this.mode = this.captured ? "carrying" : "idle";
         this.playMechanicalSound(this.captured ? "success" : "miss");
       }
@@ -629,10 +643,10 @@ export class ClawMachine3D {
     }
     const accelX = (this.velocityX - oldVX) / Math.max(dt, 0.0001);
     const accelZ = (this.velocityZ - oldVZ) / Math.max(dt, 0.0001);
-    this.swingVX += (-3.8 * this.swingX - 1.9 * this.swingVX - accelX * 0.11) * dt;
-    this.swingVZ += (-3.8 * this.swingZ - 1.9 * this.swingVZ - accelZ * 0.12) * dt;
-    this.swingX = clamp(this.swingX + this.swingVX * dt, -0.3, 0.3);
-    this.swingZ = clamp(this.swingZ + this.swingVZ * dt, -0.26, 0.26);
+    this.swingVX += (-3.4 * this.swingX - 1.15 * this.swingVX - accelX * 0.27) * dt;
+    this.swingVZ += (-3.4 * this.swingZ - 1.15 * this.swingVZ - accelZ * 0.29) * dt;
+    this.swingX = clamp(this.swingX + this.swingVX * dt, -0.48, 0.48);
+    this.swingZ = clamp(this.swingZ + this.swingVZ * dt, -0.44, 0.44);
     if (movingX || movingZ || this.keys.has("arrowdown")) this.contactPrizes();
     this.updateMotorAudio(Boolean(movingX || movingZ || this.keys.has("arrowup") || this.keys.has("arrowdown") || this.mode === "delivering"));
 
