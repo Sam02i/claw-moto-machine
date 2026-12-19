@@ -73,6 +73,7 @@ export class ClawMachine3D {
     this.motorOscillator = null;
     this.soundEnabled = false;
     this.mode = "idle";
+    this.autoCycle = false;
     this.clawX = 0;
     this.clawZ = 1.4;
     this.clawY = 4.35;
@@ -488,6 +489,10 @@ export class ClawMachine3D {
     if (["arrowleft", "arrowright", "arrowup", "arrowdown", "w", "a", "s", "d", " "].includes(key)) {
       event.preventDefault();
       this.unlockAudio();
+      if (key === "arrowdown") {
+        if (!event.repeat) this.startAutoGrab();
+        return;
+      }
       if (key === " " && !event.repeat) this.grab();
       this.keys.add(key);
     }
@@ -634,7 +639,8 @@ export class ClawMachine3D {
   }
 
   grab() {
-    if (this.mode !== "idle" || this.clawY > 2.05) return;
+    const automatic = this.autoCycle && this.mode === "descending";
+    if ((!automatic && this.mode !== "idle") || this.clawY > 2.05) return;
     this.playMechanicalSound("close");
     this.mode = "closing";
     this.closeElapsed = 0;
@@ -654,7 +660,7 @@ export class ClawMachine3D {
     const target = candidates[0];
     if (!target) return;
     const quality = clamp(1 - target.distance / 0.6, 0, 1);
-    const chance = clamp(0.2 + quality * 0.65 + (target.prize.type === "bunny" ? -0.08 : 0), 0.12, 0.88);
+    const chance = automatic ? 1 : clamp(0.2 + quality * 0.65 + (target.prize.type === "bunny" ? -0.08 : 0), 0.12, 0.88);
     if (Math.random() < chance) {
       this.pendingCapture = target.prize;
       this.pendingCapture.held = true;
@@ -664,6 +670,22 @@ export class ClawMachine3D {
       this.pendingCapture.body.velocity.setZero();
       this.captureStart = this.pendingCapture.body.position.clone();
     }
+  }
+
+  startAutoGrab() {
+    if (this.mode !== "idle") return;
+    this.autoCycle = true;
+    this.mode = "descending";
+    this.prongOpen = 1;
+  }
+
+  finishAutoGrab() {
+    this.autoCycle = false;
+    this.mode = "idle";
+    this.clawY = 4.32;
+    this.prongOpen = 1;
+    this.clawX = 0;
+    this.clawZ = 1.4;
   }
 
   addCustomPrize(record) {
@@ -699,12 +721,17 @@ export class ClawMachine3D {
       this.clawZ = clamp(this.clawZ + this.velocityZ * dt, -2.0, 2.0);
     }
     if (this.mode === "idle" || this.mode === "closing") {
-      if (this.keys.has("arrowdown")) this.clawY = Math.max(1.72, this.clawY - 2.3 * dt);
       if (this.keys.has("arrowup")) this.clawY = Math.min(4.32, this.clawY + 2.7 * dt);
+    } else if (this.mode === "descending") {
+      this.clawY = Math.max(1.72, this.clawY - 1.8 * dt);
+      if (this.clawY <= 1.72) this.grab();
     } else if (this.mode === "carrying") {
-      if (this.keys.has("arrowup")) this.clawY = Math.min(4.32, this.clawY + 2.8 * dt);
+      if (this.autoCycle || this.keys.has("arrowup")) this.clawY = Math.min(4.32, this.clawY + 2.8 * dt);
       else if (this.keys.has("arrowdown")) this.clawY = Math.max(1.72, this.clawY - 2 * dt);
       if (this.clawY >= 4.28) this.mode = "delivering";
+    } else if (this.mode === "returning") {
+      this.clawY = Math.min(4.32, this.clawY + 2.5 * dt);
+      if (this.clawY >= 4.28) this.finishAutoGrab();
     }
     if (this.mode === "closing") {
       this.closeElapsed += dt;
@@ -725,7 +752,7 @@ export class ClawMachine3D {
         this.pendingCapture = null;
         this.captureStart = null;
         this.carryOffset = new THREE.Vector3(0, -0.12, 0);
-        this.mode = this.captured ? "carrying" : "idle";
+        this.mode = this.captured ? "carrying" : this.autoCycle ? "returning" : "idle";
         this.playMechanicalSound(this.captured ? "success" : "miss");
       }
     } else if (this.mode === "idle") this.prongOpen = Math.min(1, this.prongOpen + dt * 3);
@@ -756,9 +783,12 @@ export class ClawMachine3D {
           this.removePrize(prize);
         }
         this.captured = null;
-        this.mode = "idle";
-        this.clawX = 0;
-        this.clawZ = 1.4;
+        if (this.autoCycle) this.finishAutoGrab();
+        else {
+          this.mode = "idle";
+          this.clawX = 0;
+          this.clawZ = 1.4;
+        }
       }
     }
     const accelX = (this.velocityX - oldVX) / Math.max(dt, 0.0001);
@@ -767,8 +797,12 @@ export class ClawMachine3D {
     this.swingVZ += (-3.4 * this.swingZ - 1.15 * this.swingVZ - accelZ * 0.29) * dt;
     this.swingX = clamp(this.swingX + this.swingVX * dt, -0.48, 0.48);
     this.swingZ = clamp(this.swingZ + this.swingVZ * dt, -0.44, 0.44);
-    if (movingX || movingZ || this.keys.has("arrowdown")) this.contactPrizes();
-    this.updateMotorAudio(Boolean(movingX || movingZ || this.keys.has("arrowup") || this.keys.has("arrowdown") || this.mode === "delivering"));
+    if (movingX || movingZ || this.mode === "descending") this.contactPrizes();
+    this.updateMotorAudio(Boolean(
+      movingX || movingZ || this.keys.has("arrowup") || this.keys.has("arrowdown") ||
+      this.mode === "descending" || this.mode === "returning" || this.mode === "delivering" ||
+      (this.mode === "carrying" && this.autoCycle)
+    ));
 
     if (this.mode === "closing") this.prongOpen = Math.max(0.12, 1 - this.closeElapsed / 0.34);
     for (const prize of this.prizes) {
