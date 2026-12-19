@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import Matter from "matter-js";
+import * as CANNON from "cannon-es";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import redGlassArtwork from "../assets/red-glass.png";
 import pinkGlassArtwork from "../assets/pink-glass.png";
@@ -7,20 +7,12 @@ import bunnyArtwork from "../assets/bunny.png";
 
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const smooth = (t) => t * t * (3 - 2 * t);
-const PHYSICS_SCALE = 100;
-const MACHINE_WIDTH = 8;
-const MACHINE_HEIGHT = 5;
-const LAYER_Z = [-2.2, 0, 2.35];
-const LAYER_SCALE = [0.84, 0.97, 1.1];
-const LAYER_CATEGORY = [0x0001, 0x0002, 0x0004];
-const WALL_CATEGORY = 0x0008;
 
 export class ClawMachine3D {
-  constructor(canvas, onPrizeDrop, onSoundChange = () => {}, onStatusChange = () => {}) {
+  constructor(canvas, onPrizeDrop, onSoundChange = () => {}) {
     this.canvas = canvas;
     this.onPrizeDrop = onPrizeDrop;
     this.onSoundChange = onSoundChange;
-    this.onStatusChange = onStatusChange;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color("#b99279");
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 60);
@@ -59,20 +51,21 @@ export class ClawMachine3D {
 
     this.buildCabinet();
     this.buildTrackAndClaw();
-    this.world = Matter.Engine.create({ enableSleeping: true, positionIterations: 8, velocityIterations: 6, constraintIterations: 2 });
-    this.world.gravity.x = 0;
-    this.world.gravity.y = 1;
-    this.world.gravity.scale = 0.001;
+    this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
+    this.world.broadphase = new CANNON.SAPBroadphase(this.world);
+    this.world.solver.iterations = 12;
+    this.world.allowSleep = true;
+    this.world.defaultContactMaterial.friction = 0.38;
+    this.world.defaultContactMaterial.restitution = 0.12;
     this.prizes = [];
     this.lastContacts = new Set();
-    this.lastTouchSoundAt = -Infinity;
     this.addPhysicsBounds();
     this.seedPrizes();
     this.loadPrizeArtwork();
-    for (let i = 0; i < 720; i++) Matter.Engine.update(this.world, 1000 / 60);
+    for (let i = 0; i < 180; i++) this.world.step(1 / 60);
     for (const prize of this.prizes) {
-      prize.previousPosition.set(prize.body.position.x, prize.body.position.y, prize.z);
-      prize.previousAngle = prize.body.angle;
+      prize.previousPosition.set(prize.body.position.x, prize.body.position.y, prize.body.position.z);
+      prize.previousQuaternion.set(prize.body.quaternion.x, prize.body.quaternion.y, prize.body.quaternion.z, prize.body.quaternion.w);
     }
 
     this.keys = new Set();
@@ -80,9 +73,9 @@ export class ClawMachine3D {
     this.motorGain = null;
     this.motorOscillator = null;
     this.soundEnabled = false;
-    this.state = "IDLE";
+    this.mode = "idle";
     this.clawX = 0;
-    this.clawZ = 2.55;
+    this.clawZ = 1.4;
     this.clawY = 4.35;
     this.velocityX = 0;
     this.velocityZ = 0;
@@ -92,11 +85,7 @@ export class ClawMachine3D {
     this.swingVZ = 0;
     this.prongOpen = 1;
     this.captured = null;
-    this.sequenceTarget = null;
-    this.phaseElapsed = 0;
-    this.releasePrize = null;
-    this.releaseElapsed = 0;
-    this.clawSensor = Matter.Bodies.circle(0, 0, 54, { isStatic: true, isSensor: true });
+    this.deliveryTime = 0;
     this.accumulator = 0;
     this.previousFrame = 0;
     this.clock = 0;
@@ -112,7 +101,6 @@ export class ClawMachine3D {
     window.addEventListener("keydown", this.boundDown);
     window.addEventListener("keyup", this.boundUp);
     window.addEventListener("blur", this.boundBlur);
-    this.onStatusChange("READY");
     this.frame = requestAnimationFrame((time) => this.animate(time));
   }
 
@@ -178,7 +166,6 @@ export class ClawMachine3D {
     railX.rotation.z = Math.PI / 2;
     railX.position.set(0, 4.45, 0);
     this.track.add(railX);
-    this.railBridge = railX;
     const sideRailGeo = new THREE.CylinderGeometry(0.055, 0.055, 5.3, 16);
     for (const x of [-3.55, 3.55]) {
       const rail = new THREE.Mesh(sideRailGeo, steel);
@@ -239,29 +226,19 @@ export class ClawMachine3D {
   }
 
   addPhysicsBounds() {
-    const allLayers = LAYER_CATEGORY.reduce((mask, category) => mask | category, 0);
-    const wallOptions = {
-      isStatic: true,
-      friction: 0.88,
-      restitution: 0.035,
-      collisionFilter: { category: WALL_CATEGORY, mask: allLayers },
+    const material = new CANNON.Material("cabinet");
+    const add = (half, position) => {
+      const body = new CANNON.Body({ mass: 0, material });
+      body.addShape(new CANNON.Box(new CANNON.Vec3(...half)));
+      body.position.set(...position);
+      this.world.addBody(body);
     };
-    const add = (x, y, width, height) => Matter.Composite.add(
-      this.world.world,
-      Matter.Bodies.rectangle(x, y, width, height, { ...wallOptions }),
-    );
-    const px = PHYSICS_SCALE;
-    // 800 × 500 physics envelope matches the visible 8 × 5 unit compartment.
-    add(0, 250, 22, 500);
-    add(800, 250, 22, 500);
-    add(400, 65, 800, 20);
-    // Keep the prize bed continuous. A caught prize is deliberately detached
-    // from collisions at the chute so loose prizes can never drain out of it.
-    add(400, 500, 800, 20);
-    add(665, 540, 12, 80);
-    add(765, 540, 12, 80);
-    add(715, 590, 100, 14);
-    this.physicsPixelScale = px;
+    add([4, 0.1, 2.9], [0, -0.1, 0]);
+    add([0.12, 2.5, 2.9], [-4, 2.35, 0]);
+    add([0.12, 2.5, 2.9], [4, 2.35, 0]);
+    add([4, 2.5, 0.12], [0, 2.35, -2.9]);
+    // Front stop is split so the right-hand prize outlet remains open.
+    add([3.88, 0.28, 0.1], [0, 0.22, 2.82]);
   }
 
   loadPrizeArtwork() {
@@ -297,7 +274,7 @@ export class ClawMachine3D {
     const material = this.ballArtMaterials?.[prize.type];
     if (!material || prize.artAttached) return;
     const sprite = new THREE.Sprite(material);
-    sprite.scale.set(prize.width, prize.height, 1);
+    sprite.scale.set(prize.radius * 2.04, prize.radius * 2.04, 1);
     sprite.renderOrder = 2;
     prize.mesh.add(sprite);
     prize.artSprite = sprite;
@@ -308,7 +285,7 @@ export class ClawMachine3D {
     if (!this.bunnyArtMaterial || prize.artAttached) return;
     const sprite = new THREE.Sprite(this.bunnyArtMaterial);
     sprite.position.set(0, 0, 0);
-    sprite.scale.set(prize.width, prize.height, 1);
+    sprite.scale.set(1.22, 1.22, 1);
     sprite.renderOrder = 2;
     prize.mesh.add(sprite);
     prize.artSprite = sprite;
@@ -316,65 +293,49 @@ export class ClawMachine3D {
   }
 
   seedPrizes() {
-    const rand = (seed) => { const v = Math.sin(seed * 127.1 + 311.7) * 43758.5453123; return v - Math.floor(v); };
-    const messages = ["You are doing better than you think.", "Small steps still move you forward.", "The world is brighter with you in it.", "You have got this.", "You are enough."];
-    const total = 180;
-    for (let index = 0; index < total; index++) {
-      const layer = index % LAYER_Z.length;
-      const scale = LAYER_SCALE[layer];
-      // Spawn a low, irregular cushion in every depth slice. Gravity and
-      // same-slice collisions settle it into a natural mound without a grid.
-      const x = 24 + rand(index + 11) * 752;
-      const y = 250 + rand(index + 23) * 190;
-      const isBunny = rand(index + 401) < 0.12;
-      const type = isBunny ? "bunny" : (rand(index + 701) < 0.5 ? "pink" : "red");
-      const radius = 0.42 * scale;
-      const width = isBunny ? 1.0 * scale : radius * 2;
-      const height = isBunny ? 1.16 * scale : radius * 2;
-      const category = LAYER_CATEGORY[layer];
-      const bodyOptions = {
-        friction: isBunny ? 0.72 : 0.48,
-        frictionStatic: isBunny ? 0.88 : 0.65,
-        frictionAir: 0.018,
-        restitution: type === "bunny" ? 0.035 : 0.12,
-        density: isBunny ? 0.00125 : 0.00105,
-        slop: 0.02,
-        sleepThreshold: 48,
-        collisionFilter: { category, mask: category | WALL_CATEGORY },
-      };
-      const body = isBunny
-        ? Matter.Bodies.rectangle(x, y, width * PHYSICS_SCALE, height * PHYSICS_SCALE, {
-          ...bodyOptions,
-          chamfer: { radius: 10 * scale, quality: 2 },
-        })
-        : Matter.Bodies.circle(x, y, radius * PHYSICS_SCALE, bodyOptions);
-      Matter.Body.setAngle(body, (rand(index + 991) - 0.5) * (isBunny ? 0.36 : 0.3));
-      Matter.Composite.add(this.world.world, body);
+    const addPrize = (index, x, z, y, type, message = "", stickers = []) => {
+      const radius = type === "bunny" ? 0.34 : 0.32;
+      const body = new CANNON.Body({ mass: type === "bunny" ? 0.48 : 0.42, material: new CANNON.Material("prize"), linearDamping: 0.16, angularDamping: 0.24, allowSleep: true, sleepSpeedLimit: 0.12 });
+      body.addShape(new CANNON.Sphere(radius));
+      body.position.set(x, y, z);
+      body.angularVelocity.set(0, 0, 0);
+      this.world.addBody(body);
       const mesh = new THREE.Group();
       this.scene.add(mesh);
       const prize = {
-        id: index,
-        type,
-        body,
-        mesh,
-        depthLayer: layer,
-        z: LAYER_Z[layer] + (rand(index + 1201) - 0.5) * 0.32,
-        scale,
-        radius,
-        width,
-        height,
-        rotation: body.angle,
-        x: (x / PHYSICS_SCALE) - MACHINE_WIDTH / 2,
-        y: MACHINE_HEIGHT - (y / PHYSICS_SCALE),
-        message: isBunny ? "" : messages[index % messages.length],
-        stickers: [],
-        held: false,
-        custom: false,
-        previousPosition: new THREE.Vector3(x, y, LAYER_Z[layer]),
-        previousAngle: body.angle,
-        artAttached: false,
+        id: index, body, mesh, radius, type, message, stickers, held: false, custom: false,
+        scale: type === "bunny" ? 0.83 : 1,
+        previousPosition: new THREE.Vector3(x, y, z),
+        previousQuaternion: new THREE.Quaternion(),
+        renderQuaternion: new THREE.Quaternion(),
       };
       this.prizes.push(prize);
+      return prize;
+    };
+    let index = 0;
+    const rand = (seed) => { const v = Math.sin(seed * 127.1 + 311.7) * 43758.5453123; return v - Math.floor(v); };
+    // Close packed staggered rows. A second partial layer settles into the spaces.
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 12; col++) {
+        const x = -3.47 + col * 0.63 + (row % 2) * 0.31 + (rand(index + 2) - 0.5) * 0.035;
+        const z = -2.2 + row * 0.63 + (rand(index + 5) - 0.5) * 0.035;
+        if (x > 3.7 || rand(index + 19) < 0.04) { index++; continue; }
+        const type = rand(index + 401) < 0.12 ? "bunny" : (rand(index + 701) < 0.5 ? "pink" : "red");
+        const msg = type === "bunny" ? "" : ["You are doing better than you think.", "Small steps still move you forward.", "The world is brighter with you in it."][index % 3];
+        addPrize(index++, x, z, 0.45 + rand(index + 9) * 0.06, type, msg, []);
+      }
+    }
+    for (let i = 0; i < 66; i++) {
+      const x = -3.35 + rand(i + 222) * 6.7;
+      const z = -2.05 + rand(i + 333) * 4.1;
+      const type = rand(i + 888) < 0.12 ? "bunny" : (rand(i + 999) < 0.5 ? "pink" : "red");
+      addPrize(index++, x, z, 1.12 + rand(i + 444) * 0.24, type, type === "bunny" ? "" : "You have got this.", []);
+    }
+    for (let i = 0; i < 28; i++) {
+      const x = -3.1 + rand(i + 1422) * 6.2;
+      const z = -1.8 + rand(i + 1533) * 3.6;
+      const type = rand(i + 1888) < 0.1 ? "bunny" : (rand(i + 1999) < 0.5 ? "pink" : "red");
+      addPrize(index++, x, z, 1.85 + rand(i + 1444) * 0.18, type, type === "bunny" ? "" : "You are enough.", []);
     }
   }
 
@@ -394,17 +355,13 @@ export class ClawMachine3D {
   }
 
   keyDown(event) {
-    if (!document.getElementById("message-composer").hidden || !document.getElementById("prize-reveal").hidden || !document.getElementById("bunny-reveal").hidden) return;
-    if (event.target instanceof HTMLElement && event.target.matches("input, textarea, select, [contenteditable='true']")) return;
+    if (event.key === "Escape" || !document.getElementById("message-composer").hidden || !document.getElementById("prize-reveal").hidden || !document.getElementById("bunny-reveal").hidden) return;
     const key = event.key.toLowerCase();
-    if (["arrowleft", "arrowright", "arrowdown"].includes(key)) {
+    if (["arrowleft", "arrowright", "arrowup", "arrowdown", "w", "a", "s", "d", " "].includes(key)) {
       event.preventDefault();
       this.unlockAudio();
-      if (key === "arrowdown") {
-        if (!event.repeat) this.startGrabSequence();
-      } else {
-        this.keys.add(key);
-      }
+      if (key === " " && !event.repeat) this.grab();
+      this.keys.add(key);
     }
     if (key === "r" && !event.repeat) {
       this.cameraTargetAngle = this.cameraTargetAngle === 0 ? 0.44 : 0;
@@ -417,42 +374,6 @@ export class ClawMachine3D {
   }
 
   keyUp(event) { this.keys.delete(event.key.toLowerCase()); }
-
-  setState(state) {
-    if (this.state === state) return;
-    this.state = state;
-    const status = ["IDLE", "AIMING"].includes(state) ? "READY"
-      : state === "RESETTING" ? "RETURNING" : "GRABBING";
-    this.onStatusChange(status);
-  }
-
-  worldPosition(prize) {
-    return {
-      x: prize.body.position.x / PHYSICS_SCALE - MACHINE_WIDTH / 2,
-      y: MACHINE_HEIGHT - prize.body.position.y / PHYSICS_SCALE,
-      z: prize.z,
-    };
-  }
-
-  startGrabSequence() {
-    if (this.state !== "IDLE" && this.state !== "AIMING") return;
-    const target = this.prizes
-      .filter((prize) => !prize.held && !prize.releasing && !prize.body.isStatic)
-      .map((prize) => {
-        const position = this.worldPosition(prize);
-        const horizontal = Math.abs(position.x - this.clawX);
-        const depth = Math.abs(position.z - this.clawZ);
-        const score = horizontal * 1.8 + depth * 0.18 - position.y * 0.08;
-        return { prize, position, horizontal, score };
-      })
-      .filter(({ prize, horizontal }) => horizontal <= 0.78 + prize.width * 0.5)
-      .sort((a, b) => a.score - b.score)[0];
-    this.sequenceTarget = target?.prize || null;
-    this.targetPosition = target?.position || { x: this.clawX, y: 0.45, z: this.clawZ };
-    this.phaseElapsed = 0;
-    this.gripSucceeded = false;
-    this.setState("DESCENDING");
-  }
 
   unlockAudio() {
     if (this.audioContext) {
@@ -560,113 +481,78 @@ export class ClawMachine3D {
   }
 
   contactPrizes() {
-    const centerY = this.clawY - 0.84;
-    Matter.Body.setPosition(this.clawSensor, {
-      x: (this.clawX + MACHINE_WIDTH / 2) * PHYSICS_SCALE,
-      y: (MACHINE_HEIGHT - centerY) * PHYSICS_SCALE,
-    });
-    const eligible = this.prizes.filter((prize) => !prize.held && !prize.releasing && !prize.body.isStatic);
-    const collisions = Matter.Query.collides(this.clawSensor, eligible.map((prize) => prize.body));
+    const centerY = this.clawY - 0.88;
     const touchingNow = new Set();
-    for (const collision of collisions) {
-      const body = collision.bodyA === this.clawSensor ? collision.bodyB : collision.bodyA;
-      const prize = eligible.find((item) => item.body === body);
-      if (!prize) continue;
-      touchingNow.add(prize.id);
-      const dx = body.position.x - this.clawSensor.position.x;
-      const dy = body.position.y - this.clawSensor.position.y;
-      const distance = Math.max(1, Math.hypot(dx, dy));
-      if (!this.lastContacts.has(prize.id)) {
-        Matter.Sleeping.set(body, false);
-        Matter.Body.applyForce(body, body.position, {
-          x: dx / distance * 0.0014,
-          y: dy / distance * 0.0014,
-        });
-        if (this.clock - this.lastTouchSoundAt > 0.12) {
+    for (const prize of this.prizes) {
+      if (prize.held || prize.body.type !== CANNON.Body.DYNAMIC) continue;
+      const b = prize.body;
+      const dx = b.position.x - this.clawX;
+      const dz = b.position.z - this.clawZ;
+      const dy = b.position.y - centerY;
+      const radial = Math.hypot(dx, dz);
+      const touch = prize.radius + 0.51 * this.prongOpen + 0.06;
+      if (radial < touch && Math.abs(dy) < prize.radius + 0.14 && this.clawY < 3.25) {
+        touchingNow.add(prize.id);
+        const len = Math.max(0.02, radial);
+        if (!this.lastContacts.has(prize.id)) {
+          const impulse = 0.035 + Math.min(0.06, (touch - radial) * 0.12);
+          b.applyImpulse(new CANNON.Vec3((dx / len) * impulse, 0.02, (dz / len) * impulse), b.position);
           this.playMechanicalSound("touch");
-          this.lastTouchSoundAt = this.clock;
         }
+        b.wakeUp();
       }
     }
     this.lastContacts = touchingNow;
-    return collisions.map((collision) => collision.bodyA === this.clawSensor ? collision.bodyB : collision.bodyA);
   }
 
-  checkGrab(contacts = this.contactPrizes()) {
-    const target = this.sequenceTarget;
-    if (!target || target.body.isStatic || target.releasing) return false;
-    if (!contacts.some((body) => body === target.body || body.parent === target.body)) return false;
-    const centerX = this.clawSensor.position.x;
-    const centerY = this.clawSensor.position.y;
-    const dx = (target.body.position.x - centerX) / PHYSICS_SCALE;
-    const dy = (target.body.position.y - centerY) / PHYSICS_SCALE;
-    const distance = Math.hypot(dx, dy);
-    const fitRadius = 0.54 + target.radius;
-    const gripQuality = clamp(1 - distance / fitRadius, 0, 1);
-    const blockers = contacts.filter((body) => {
-      if (body === target.body || body.parent === target.body) return false;
-      const peer = this.prizes.find((prize) => prize.body === body || prize.body === body.parent);
-      if (!peer || peer.depthLayer !== target.depthLayer) return false;
-      const overlapsGrip = Math.abs(body.position.x - target.body.position.x) < (peer.width + target.width) * PHYSICS_SCALE * 0.28;
-      const restsAboveTarget = body.position.y < target.body.position.y - target.height * PHYSICS_SCALE * 0.22;
-      return overlapsGrip && restsAboveTarget;
-    }).length;
-    const chance = clamp(0.55 + gripQuality * 0.45 - blockers * 0.1 - (target.type === "bunny" ? 0.1 : 0), 0.14, 0.94);
-    if (Math.random() >= chance) return false;
-    this.captured = target;
-    target.held = true;
-    Matter.Body.setStatic(target.body, true);
-    this.carryOffset = {
-      x: target.body.position.x / PHYSICS_SCALE - MACHINE_WIDTH / 2 - this.clawX,
-      y: MACHINE_HEIGHT - target.body.position.y / PHYSICS_SCALE - (this.clawY - 0.84),
-      z: target.z - this.clawZ,
-    };
-    this.carryAngle = target.body.angle;
-    this.dropClawX = 3.15 - this.carryOffset.x;
-    this.dropClawZ = 2.18 - this.carryOffset.z;
-    this.playMechanicalSound("success");
-    return true;
+  grab() {
+    if (this.mode !== "idle" || this.clawY > 2.05) return;
+    this.playMechanicalSound("close");
+    this.mode = "closing";
+    this.closeElapsed = 0;
+    const centerY = this.clawY - 0.92;
+    const candidates = this.prizes.map((prize) => {
+      const b = prize.body;
+      const dx = b.position.x - this.clawX;
+      const dz = b.position.z - this.clawZ;
+      const dy = b.position.y - centerY;
+      const radial = Math.hypot(dx, dz);
+      const distance = Math.hypot(radial, dy * 0.88);
+      return { prize, radial, dy, distance };
+    }).filter(({ prize, radial, dy }) => !prize.held && prize.body.type === CANNON.Body.DYNAMIC && radial < 0.62 + prize.radius && Math.abs(dy) < 0.39 + prize.radius)
+      .sort((a, b) => a.distance - b.distance);
+    const target = candidates[0];
+    if (!target) return;
+    const quality = clamp(1 - target.distance / 0.98, 0, 1);
+    const chance = clamp(0.2 + quality * 0.65 + (target.prize.type === "bunny" ? -0.08 : 0), 0.12, 0.88);
+    if (Math.random() < chance) {
+      this.captured = target.prize;
+      this.captured.held = true;
+      this.captured.body.type = CANNON.Body.KINEMATIC;
+      this.captured.body.mass = 0;
+      this.captured.body.updateMassProperties();
+      this.carryOffset = new THREE.Vector3(
+        this.captured.body.position.x - this.clawX,
+        this.captured.body.position.y - (this.clawY - 0.92),
+        this.captured.body.position.z - this.clawZ,
+      );
+    }
   }
 
   addCustomPrize(record) {
-    const layer = 2;
-    const scale = LAYER_SCALE[layer];
-    const radius = 0.42 * scale;
-    const x = (2.1 + MACHINE_WIDTH / 2) * PHYSICS_SCALE;
-    const y = (MACHINE_HEIGHT - 1.9) * PHYSICS_SCALE;
-    const b = Matter.Bodies.circle(x, y, radius * PHYSICS_SCALE, {
-      friction: 0.48,
-      frictionStatic: 0.65,
-      frictionAir: 0.018,
-      restitution: 0.12,
-      density: 0.00105,
-      collisionFilter: { category: LAYER_CATEGORY[layer], mask: LAYER_CATEGORY[layer] | WALL_CATEGORY },
-    });
-    Matter.Composite.add(this.world.world, b);
-    Matter.Body.setVelocity(b, { x: -0.45, y: 0.65 });
+    const b = new CANNON.Body({ mass: 0.42, linearDamping: 0.15, angularDamping: 0.22 });
+    b.addShape(new CANNON.Sphere(0.32));
+    b.position.set(3.05, 2.1, 2.2);
+    b.velocity.set(-0.65, 0.8, -0.1);
+    this.world.addBody(b);
     const mesh = new THREE.Group();
     this.scene.add(mesh);
     const prize = {
-      id: this.prizes.length,
-      body: b,
-      mesh,
-      type: "pink",
-      depthLayer: layer,
-      z: LAYER_Z[layer],
-      scale,
-      radius,
-      width: radius * 2,
-      height: radius * 2,
-      x: 2.1,
-      y: 1.9,
-      rotation: 0,
-      message: record.message,
-      stickers: record.stickers || [],
-      held: false,
-      custom: true,
-      previousPosition: new THREE.Vector3(x, y, LAYER_Z[layer]),
-      previousAngle: 0,
-      artAttached: false,
+      id: this.prizes.length, body: b, mesh, radius: 0.32, type: "pink", message: record.message,
+      stickers: record.stickers || [], held: false, custom: true,
+      previousPosition: new THREE.Vector3(3.05, 2.1, 2.2),
+      previousQuaternion: new THREE.Quaternion(),
+      renderQuaternion: new THREE.Quaternion(),
     };
     this.prizes.push(prize);
     this.attachBallArt(prize);
@@ -674,139 +560,95 @@ export class ClawMachine3D {
 
   update(dt) {
     this.clock += dt;
-    const interactive = this.state === "IDLE" || this.state === "AIMING";
-    const movingX = interactive
-      ? (this.keys.has("arrowright") ? 1 : 0) - (this.keys.has("arrowleft") ? 1 : 0)
-      : 0;
-    const oldVX = this.velocityX;
-    const velocityBlend = 1 - Math.exp(-9 * dt);
-    this.velocityX += (movingX * 3.4 - this.velocityX) * velocityBlend;
-
-    if (interactive) {
+    const movingX = (this.keys.has("arrowright") || this.keys.has("d") ? 1 : 0) - (this.keys.has("arrowleft") || this.keys.has("a") ? 1 : 0);
+    const movingZ = (this.keys.has("s") ? 1 : 0) - (this.keys.has("w") ? 1 : 0);
+    const oldVX = this.velocityX, oldVZ = this.velocityZ;
+    this.velocityX += (movingX * 3.8 - this.velocityX) * Math.min(1, dt * 4.8);
+    this.velocityZ += (movingZ * 3.1 - this.velocityZ) * Math.min(1, dt * 4.4);
+    if (this.mode !== "delivering") {
       this.clawX = clamp(this.clawX + this.velocityX * dt, -3.48, 3.48);
-      this.setState(movingX || Math.abs(this.velocityX) > 0.055 ? "AIMING" : "IDLE");
-    } else {
-      this.velocityX *= Math.exp(-7 * dt);
+      this.clawZ = clamp(this.clawZ + this.velocityZ * dt, -2.24, 2.24);
     }
-
-    if (this.state === "DESCENDING") {
-      this.phaseElapsed += dt;
-      const position = this.sequenceTarget && !this.sequenceTarget.body.isStatic
-        ? this.worldPosition(this.sequenceTarget)
-        : this.targetPosition;
-      this.targetPosition = position;
-      const targetY = clamp(position.y + 0.9, 0.96, 4.24);
-      this.clawX += (position.x - this.clawX) * Math.min(1, dt * 1.5);
-      this.clawZ += (position.z - this.clawZ) * Math.min(1, dt * 1.4);
-      this.clawY = Math.max(targetY, this.clawY - 2.35 * dt);
-      this.prongOpen = 1;
-      if (this.clawY <= targetY + 0.035 && Math.abs(position.z - this.clawZ) < 0.09 && this.phaseElapsed > 0.2) {
-        this.setState("CLOSING");
-        this.phaseElapsed = 0;
-        this.playMechanicalSound("close");
+    if (this.mode === "idle" || this.mode === "closing") {
+      if (this.keys.has("arrowdown")) this.clawY = Math.max(1.72, this.clawY - 2.3 * dt);
+      if (this.keys.has("arrowup")) this.clawY = Math.min(4.32, this.clawY + 2.7 * dt);
+    } else if (this.mode === "carrying") {
+      if (this.keys.has("arrowup")) this.clawY = Math.min(4.32, this.clawY + 2.8 * dt);
+      else if (this.keys.has("arrowdown")) this.clawY = Math.max(1.72, this.clawY - 2 * dt);
+      if (this.clawY >= 4.28) this.mode = "delivering";
+    }
+    if (this.mode === "closing") {
+      this.closeElapsed += dt;
+      this.prongOpen = Math.max(0.12, 1 - this.closeElapsed / 0.34);
+      if (this.closeElapsed >= 0.34) {
+        this.mode = this.captured ? "carrying" : "idle";
+        this.playMechanicalSound(this.captured ? "success" : "miss");
       }
-    } else if (this.state === "CLOSING") {
-      this.phaseElapsed += dt;
-      const closeProgress = clamp((this.phaseElapsed - 0.16) / 0.46, 0, 1);
-      this.prongOpen = 1 - smooth(closeProgress);
-      if (this.phaseElapsed >= 0.66) this.setState("GRAB_CHECK");
-    } else if (this.state === "GRAB_CHECK") {
-      const contacts = this.contactPrizes();
-      if (this.checkGrab(contacts)) {
-        this.phaseElapsed = 0;
-        this.setState("LIFTING");
-      } else {
-        this.playMechanicalSound("miss");
-        this.prongOpen = 0.12;
-        this.phaseElapsed = 0;
-        this.setState("RESETTING");
-      }
-    } else if (this.state === "LIFTING") {
-      this.clawY = Math.min(4.28, this.clawY + 2.8 * dt);
-      if (this.clawY >= 4.27) this.setState("TRANSPORTING");
-    } else if (this.state === "TRANSPORTING") {
-      this.clawY = 4.28;
-      this.clawX += (this.dropClawX - this.clawX) * Math.min(1, dt * 2.2);
-      this.clawZ += (this.dropClawZ - this.clawZ) * Math.min(1, dt * 2.0);
-      if (Math.abs(this.dropClawX - this.clawX) < 0.045 && Math.abs(this.dropClawZ - this.clawZ) < 0.06) {
-        this.setState("RELEASING");
-        this.phaseElapsed = 0;
-      }
-    } else if (this.state === "RELEASING") {
-      this.phaseElapsed += dt;
-      this.prongOpen = smooth(clamp(this.phaseElapsed / 0.36, 0, 1));
-      if (this.phaseElapsed >= 0.36 && this.captured) {
-        this.releasePrize = this.captured;
-        this.releasePrize.held = false;
-        this.releasePrize.releasing = true;
-        Matter.Body.setStatic(this.releasePrize.body, false);
-        Matter.Sleeping.set(this.releasePrize.body, false);
-        this.releasePrize.body.collisionFilter.mask = 0;
-        Matter.Body.setAngle(this.releasePrize.body, this.carryAngle);
-        Matter.Body.setVelocity(this.releasePrize.body, { x: 0, y: 0 });
-        this.releaseElapsed = 0;
-        this.captured = null;
-        this.setState("RESETTING");
+    } else if (this.mode === "idle") this.prongOpen = Math.min(1, this.prongOpen + dt * 3);
+    if (this.mode === "delivering") {
+      this.clawY = Math.min(4.32, this.clawY + 2.4 * dt);
+      const dx = 3.15 - this.clawX, dz = 2.2 - this.clawZ;
+      this.clawX += clamp(dx, -2.35 * dt, 2.35 * dt);
+      this.clawZ += clamp(dz, -2.0 * dt, 2.0 * dt);
+      if (Math.abs(dx) < 0.06 && Math.abs(dz) < 0.06) {
+        this.mode = "dropping";
         this.playMechanicalSound("drop");
+        this.deliveryTime = 0.42;
       }
-    } else if (this.state === "RESETTING") {
-      this.clawY += clamp(4.35 - this.clawY, -2.8 * dt, 2.8 * dt);
-      this.clawX += clamp(-this.clawX, -3.0 * dt, 3.0 * dt);
-      this.clawZ += clamp(2.55 - this.clawZ, -2.4 * dt, 2.4 * dt);
-      this.prongOpen = Math.min(1, this.prongOpen + 2.7 * dt);
-      if (Math.abs(this.clawX) < 0.04 && Math.abs(this.clawZ - 2.55) < 0.05 && this.clawY > 4.31 && this.prongOpen > 0.98) {
+    } else if (this.mode === "dropping") {
+      this.deliveryTime -= dt;
+      this.prongOpen = Math.min(1, this.prongOpen + dt * 3);
+      if (this.deliveryTime <= 0) {
+        const prize = this.captured;
+        if (prize) {
+          prize.body.type = CANNON.Body.DYNAMIC;
+          prize.body.mass = prize.type === "bunny" ? 0.48 : 0.42;
+          prize.body.updateMassProperties();
+          prize.held = false;
+          prize.body.position.set(3.15, 0.68, 2.12);
+          prize.body.velocity.set(0.6, -0.7, -0.6);
+          prize.body.wakeUp();
+          this.onPrizeDrop(prize);
+          this.removePrize(prize);
+        }
+        this.captured = null;
+        this.mode = "idle";
         this.clawX = 0;
-        this.clawZ = 2.55;
-        this.clawY = 4.35;
-        this.sequenceTarget = null;
-        this.setState("IDLE");
+        this.clawZ = 1.4;
       }
     }
-
-    const activeClaw = ["DESCENDING", "CLOSING", "GRAB_CHECK"].includes(this.state);
-    if (activeClaw) this.contactPrizes();
     const accelX = (this.velocityX - oldVX) / Math.max(dt, 0.0001);
+    const accelZ = (this.velocityZ - oldVZ) / Math.max(dt, 0.0001);
     this.swingVX += (-3.8 * this.swingX - 1.9 * this.swingVX - accelX * 0.11) * dt;
-    this.swingVZ += (-3.8 * this.swingZ - 1.9 * this.swingVZ) * dt;
+    this.swingVZ += (-3.8 * this.swingZ - 1.9 * this.swingVZ - accelZ * 0.12) * dt;
     this.swingX = clamp(this.swingX + this.swingVX * dt, -0.3, 0.3);
     this.swingZ = clamp(this.swingZ + this.swingVZ * dt, -0.26, 0.26);
-    const motorActive = Boolean(movingX || activeClaw || ["LIFTING", "TRANSPORTING", "RELEASING", "RESETTING"].includes(this.state));
-    this.updateMotorAudio(motorActive);
+    if (movingX || movingZ || this.keys.has("arrowdown")) this.contactPrizes();
+    this.updateMotorAudio(Boolean(movingX || movingZ || this.keys.has("arrowup") || this.keys.has("arrowdown") || this.mode === "delivering"));
 
+    if (this.mode === "closing") this.prongOpen = Math.max(0.12, 1 - this.closeElapsed / 0.34);
     for (const prize of this.prizes) {
-      prize.previousPosition.set(prize.body.position.x, prize.body.position.y, prize.z);
-      prize.previousAngle = prize.body.angle;
+      prize.previousPosition.set(prize.body.position.x, prize.body.position.y, prize.body.position.z);
+      prize.previousQuaternion.set(prize.body.quaternion.x, prize.body.quaternion.y, prize.body.quaternion.z, prize.body.quaternion.w);
     }
-    Matter.Engine.update(this.world, 1000 / 60);
-    if (this.releasePrize) {
-      this.releaseElapsed += dt;
-      if (this.releasePrize.body.position.y >= 510 || this.releaseElapsed > 2.2) {
-        const delivered = this.releasePrize;
-        this.releasePrize = null;
-        this.onPrizeDrop(delivered);
-        this.removePrize(delivered);
-      }
-    }
-    for (const prize of [...this.prizes]) {
-      if (!prize.held && !prize.releasing && prize.body.position.y > 610) this.removePrize(prize);
-    }
+    this.world.step(1 / 60, dt, 3);
   }
 
   syncMeshes(alpha = 1) {
     for (const prize of this.prizes) {
       const b = prize.body;
-      const px = THREE.MathUtils.lerp(prize.previousPosition.x, b.position.x, alpha);
-      const py = THREE.MathUtils.lerp(prize.previousPosition.y, b.position.y, alpha);
-      const angle = prize.previousAngle + (b.angle - prize.previousAngle) * alpha;
-      prize.x = px / PHYSICS_SCALE - MACHINE_WIDTH / 2;
-      prize.y = MACHINE_HEIGHT - py / PHYSICS_SCALE;
-      prize.rotation = angle;
       prize.mesh.position.set(
-        prize.x,
-        prize.y,
-        prize.z,
+        THREE.MathUtils.lerp(prize.previousPosition.x, b.position.x, alpha),
+        THREE.MathUtils.lerp(prize.previousPosition.y, b.position.y, alpha),
+        THREE.MathUtils.lerp(prize.previousPosition.z, b.position.z, alpha),
       );
-      prize.mesh.rotation.set(0, 0, -angle);
+      prize.renderQuaternion.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
+      prize.mesh.quaternion.set(
+        prize.previousQuaternion.x, prize.previousQuaternion.y, prize.previousQuaternion.z, prize.previousQuaternion.w,
+      ).slerp(prize.renderQuaternion, alpha);
+      if (prize.type === "bunny") {
+        prize.mesh.scale.setScalar(prize.scale);
+      }
     }
     const depthOrder = [...this.prizes].sort((a, b) =>
       this.camera.position.distanceToSquared(b.mesh.position) - this.camera.position.distanceToSquared(a.mesh.position),
@@ -819,12 +661,11 @@ export class ClawMachine3D {
   removePrize(prize) {
     const index = this.prizes.indexOf(prize);
     if (index >= 0) this.prizes.splice(index, 1);
-    Matter.Composite.remove(this.world.world, prize.body);
+    this.world.removeBody(prize.body);
     this.scene.remove(prize.mesh);
   }
 
   syncClaw() {
-    this.railBridge.position.z = this.clawZ;
     this.trolley.position.set(this.clawX, 4.48, this.clawZ);
     const tiltX = this.swingZ;
     const tiltZ = -this.swingX;
@@ -836,20 +677,14 @@ export class ClawMachine3D {
     this.head.rotation.set(tiltX, 0, tiltZ);
     for (let i = 0; i < this.prongPivots.length; i++) {
       const prong = this.prongPivots[i];
-      const closing = smooth(clamp((1 - this.prongOpen) * 1.18 - i * 0.035, 0, 1));
+      prong.scale.set(0.42 + this.prongOpen * 0.58, 1, 1);
       prong.rotation.y = i * Math.PI * 2 / 3 + this.swingZ * 0.18;
-      prong.rotation.z = -0.42 * closing;
     }
     if (this.captured) {
-      const prize = this.captured;
-      const worldX = this.clawX + this.carryOffset.x;
-      const worldY = this.clawY - 0.84 + this.carryOffset.y;
-      prize.z = this.clawZ + this.carryOffset.z;
-      Matter.Body.setPosition(prize.body, {
-        x: (worldX + MACHINE_WIDTH / 2) * PHYSICS_SCALE,
-        y: (MACHINE_HEIGHT - worldY) * PHYSICS_SCALE,
-      });
-      Matter.Body.setAngle(prize.body, this.carryAngle);
+      const p = this.captured.body;
+      p.position.set(this.clawX + this.carryOffset.x, this.clawY - 0.92 + this.carryOffset.y, this.clawZ + this.carryOffset.z);
+      p.velocity.set(this.velocityX + this.swingVX * 0.35, 0, this.velocityZ + this.swingVZ * 0.35);
+      p.quaternion.setFromEuler(this.swingZ * 0.3, this.clock * 1.2, this.swingX * 0.28);
     }
   }
 
@@ -863,8 +698,8 @@ export class ClawMachine3D {
       this.update(1 / 60);
       this.accumulator -= 1 / 60;
     }
-    this.syncClaw();
     this.syncMeshes(this.accumulator / (1 / 60));
+    this.syncClaw();
     const cameraBlend = 1 - Math.exp(-5.5 * dt);
     this.cameraAngle += (this.cameraTargetAngle - this.cameraAngle) * cameraBlend;
     this.positionCamera();
@@ -877,7 +712,6 @@ export class ClawMachine3D {
     window.removeEventListener("keydown", this.boundDown);
     window.removeEventListener("keyup", this.boundUp);
     window.removeEventListener("blur", this.boundBlur);
-    if (this.audioContext) this.audioContext.close().catch(() => {});
     this.renderer.dispose();
   }
 }

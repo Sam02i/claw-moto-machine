@@ -2,15 +2,14 @@
 
 Controls:
 
-- **Left/Right arrows** move the carriage smoothly across the cabinet.
-- Tap **Down** to run the full automatic grab, lift, carry, release, and reset sequence. Grab attempts can miss.
+- **Left/Right arrows** move the claw across the cabinet.
+- Hold **W/S** to move it through the cabinet depth. Prizes and claw contact share 3D world coordinates.
+- Hold **Down** to lower it; hold **Up** to raise it.
+- Press **Space** to close the claw and grab. A caught prize is carried to the lower-right drop area.
 - Press **R** to switch to an angled view of the 3D prize pit.
-- Use **Sound On/Off** for the synthesized motor, contact, grip, and drop sounds. Sounds unlock on first input because browsers require a user gesture.
 - Ball prizes glow and twist open at the drop to reveal an encouraging note and a hand-drawn sticker.
 - The note unfolds like a little crumpled-paper receipt. Choose **Keep playing** or **Pass it forward** when it appears.
 - Use **＋ Add a message ball** to write a note, choose from 16 freebie stickers, and drop your custom ball into the front of the pit. Custom note balls are saved in this browser.
-
-Prize collisions use one Matter.js engine mapped to the Three.js cabinet's 8 × 5 unit interior. The engine uses three collision-filtered depth layers: prizes collide within a layer, while Three.js depth sorting and perspective create the overlap between layers. This keeps the scene 2.5D, as Matter.js does not simulate Z depth.
 
 Run locally with Vite:
 
