@@ -10,7 +10,7 @@ Controls:
 - The note unfolds like a little crumpled-paper receipt. Choose **Keep playing** or **Pass it forward** when it appears.
 - Use **＋ Add a message ball** to write a note, choose from 16 freebie stickers, and drop your custom ball into the front of the pit. Custom note balls are saved in this browser.
 
-Prize collisions use one Matter.js engine mapped to the Three.js cabinet's 8 × 5 unit interior. All prizes share the same collision space so they support one another in a staggered mound below the claw. Three.js adds perspective scaling and a shallow depth offset; the scene remains 2.5D because Matter.js does not simulate Z depth.
+Prize collisions use one Matter.js engine mapped to the Three.js cabinet's 8 × 5 unit interior. The engine uses three collision-filtered depth layers: prizes collide within a layer, while Three.js depth sorting and perspective create the overlap between layers. This keeps the scene 2.5D, as Matter.js does not simulate Z depth.
 
 Run locally with Vite:
 

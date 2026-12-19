@@ -10,9 +10,9 @@ const smooth = (t) => t * t * (3 - 2 * t);
 const PHYSICS_SCALE = 100;
 const MACHINE_WIDTH = 8;
 const MACHINE_HEIGHT = 5;
-const DEPTH_SLICES = 3;
-const LAYER_SCALE = [0.98, 1, 1.02];
-const PRIZE_CATEGORY = 0x0001;
+const LAYER_Z = [-2.2, 0, 2.35];
+const LAYER_SCALE = [0.84, 0.97, 1.1];
+const LAYER_CATEGORY = [0x0001, 0x0002, 0x0004];
 const WALL_CATEGORY = 0x0008;
 
 export class ClawMachine3D {
@@ -57,7 +57,6 @@ export class ClawMachine3D {
     frontFill.position.set(-3, 2.4, 4);
     this.scene.add(frontFill);
 
-    this.contactShadowMaterial = this.createContactShadowMaterial();
     this.buildCabinet();
     this.buildTrackAndClaw();
     this.world = Matter.Engine.create({ enableSleeping: true, positionIterations: 8, velocityIterations: 6, constraintIterations: 2 });
@@ -119,22 +118,6 @@ export class ClawMachine3D {
 
   material(color, roughness = 0.5, metalness = 0) {
     return new THREE.MeshStandardMaterial({ color, roughness, metalness, envMapIntensity: 0.8 });
-  }
-
-  createContactShadowMaterial() {
-    const canvas = document.createElement("canvas");
-    canvas.width = 128;
-    canvas.height = 128;
-    const context = canvas.getContext("2d");
-    const gradient = context.createRadialGradient(64, 64, 4, 64, 64, 62);
-    gradient.addColorStop(0, "rgba(58, 33, 24, 0.38)");
-    gradient.addColorStop(0.55, "rgba(58, 33, 24, 0.18)");
-    gradient.addColorStop(1, "rgba(58, 33, 24, 0)");
-    context.fillStyle = gradient;
-    context.fillRect(0, 0, 128, 128);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    return new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, opacity: 0.52 });
   }
 
   box(parent, size, position, material, castShadow = false, receiveShadow = true) {
@@ -256,11 +239,12 @@ export class ClawMachine3D {
   }
 
   addPhysicsBounds() {
+    const allLayers = LAYER_CATEGORY.reduce((mask, category) => mask | category, 0);
     const wallOptions = {
       isStatic: true,
       friction: 0.88,
       restitution: 0.035,
-      collisionFilter: { category: WALL_CATEGORY, mask: PRIZE_CATEGORY },
+      collisionFilter: { category: WALL_CATEGORY, mask: allLayers },
     };
     const add = (x, y, width, height) => Matter.Composite.add(
       this.world.world,
@@ -313,7 +297,7 @@ export class ClawMachine3D {
     const material = this.ballArtMaterials?.[prize.type];
     if (!material || prize.artAttached) return;
     const sprite = new THREE.Sprite(material);
-    sprite.scale.set(prize.width * 1.25, prize.height * 1.25, 1);
+    sprite.scale.set(prize.width, prize.height, 1);
     sprite.renderOrder = 2;
     prize.mesh.add(sprite);
     prize.artSprite = sprite;
@@ -324,7 +308,7 @@ export class ClawMachine3D {
     if (!this.bunnyArtMaterial || prize.artAttached) return;
     const sprite = new THREE.Sprite(this.bunnyArtMaterial);
     sprite.position.set(0, 0, 0);
-    sprite.scale.set(prize.width * 1.05, prize.height * 1.05, 1);
+    sprite.scale.set(prize.width, prize.height, 1);
     sprite.renderOrder = 2;
     prize.mesh.add(sprite);
     prize.artSprite = sprite;
@@ -334,21 +318,20 @@ export class ClawMachine3D {
   seedPrizes() {
     const rand = (seed) => { const v = Math.sin(seed * 127.1 + 311.7) * 43758.5453123; return v - Math.floor(v); };
     const messages = ["You are doing better than you think.", "Small steps still move you forward.", "The world is brighter with you in it.", "You have got this.", "You are enough."];
-    // Keep a broad bed of prizes under the claw with clear working room above.
-    const total = 29;
+    const total = 180;
     for (let index = 0; index < total; index++) {
-      const layer = index % DEPTH_SLICES;
+      const layer = index % LAYER_Z.length;
       const scale = LAYER_SCALE[layer];
-      const isBunny = rand(index + 401) < 0.14;
-      const x = isBunny
-        ? 100 + rand(index + 11) * 600
-        : 40 + rand(index + 11) * 720;
-      const y = 350 + rand(index + 23) * 100;
+      // Spawn a low, irregular cushion in every depth slice. Gravity and
+      // same-slice collisions settle it into a natural mound without a grid.
+      const x = 24 + rand(index + 11) * 752;
+      const y = 250 + rand(index + 23) * 190;
+      const isBunny = rand(index + 401) < 0.12;
       const type = isBunny ? "bunny" : (rand(index + 701) < 0.5 ? "pink" : "red");
       const radius = 0.42 * scale;
-      const width = isBunny ? 0.82 * scale : radius * 2;
-      const height = isBunny ? 0.94 * scale : radius * 2;
-      const category = PRIZE_CATEGORY;
+      const width = isBunny ? 1.0 * scale : radius * 2;
+      const height = isBunny ? 1.16 * scale : radius * 2;
+      const category = LAYER_CATEGORY[layer];
       const bodyOptions = {
         friction: isBunny ? 0.72 : 0.48,
         frictionStatic: isBunny ? 0.88 : 0.65,
@@ -357,7 +340,7 @@ export class ClawMachine3D {
         density: isBunny ? 0.00125 : 0.00105,
         slop: 0.02,
         sleepThreshold: 48,
-        collisionFilter: { category, mask: PRIZE_CATEGORY | WALL_CATEGORY },
+        collisionFilter: { category, mask: category | WALL_CATEGORY },
       };
       const body = isBunny
         ? Matter.Bodies.rectangle(x, y, width * PHYSICS_SCALE, height * PHYSICS_SCALE, {
@@ -369,21 +352,13 @@ export class ClawMachine3D {
       Matter.Composite.add(this.world.world, body);
       const mesh = new THREE.Group();
       this.scene.add(mesh);
-      const shadow = new THREE.Sprite(this.contactShadowMaterial);
-      shadow.scale.set(width * 1.35, height * 0.3, 1);
-      shadow.position.set(0, -height * 0.39, -0.01);
-      shadow.renderOrder = 1;
-      mesh.add(shadow);
       const prize = {
         id: index,
         type,
         body,
         mesh,
-        shadow,
         depthLayer: layer,
-        // Keep the visual depth subtle so screen space agrees with the 2D
-        // collision contacts; large Z offsets made supported prizes look airborne.
-        z: 2.35 + (rand(index + 1201) - 0.5) * 0.16,
+        z: LAYER_Z[layer] + (rand(index + 1201) - 0.5) * 0.32,
         scale,
         radius,
         width,
@@ -395,7 +370,7 @@ export class ClawMachine3D {
         stickers: [],
         held: false,
         custom: false,
-        previousPosition: new THREE.Vector3(x, y, 2.35 + (rand(index + 1201) - 0.5) * 0.16),
+        previousPosition: new THREE.Vector3(x, y, LAYER_Z[layer]),
         previousAngle: body.angle,
         artAttached: false,
       };
@@ -631,7 +606,7 @@ export class ClawMachine3D {
     const blockers = contacts.filter((body) => {
       if (body === target.body || body.parent === target.body) return false;
       const peer = this.prizes.find((prize) => prize.body === body || prize.body === body.parent);
-      if (!peer) return false;
+      if (!peer || peer.depthLayer !== target.depthLayer) return false;
       const overlapsGrip = Math.abs(body.position.x - target.body.position.x) < (peer.width + target.width) * PHYSICS_SCALE * 0.28;
       const restsAboveTarget = body.position.y < target.body.position.y - target.height * PHYSICS_SCALE * 0.22;
       return overlapsGrip && restsAboveTarget;
@@ -665,25 +640,19 @@ export class ClawMachine3D {
       frictionAir: 0.018,
       restitution: 0.12,
       density: 0.00105,
-      collisionFilter: { category: PRIZE_CATEGORY, mask: PRIZE_CATEGORY | WALL_CATEGORY },
+      collisionFilter: { category: LAYER_CATEGORY[layer], mask: LAYER_CATEGORY[layer] | WALL_CATEGORY },
     });
     Matter.Composite.add(this.world.world, b);
     Matter.Body.setVelocity(b, { x: -0.45, y: 0.65 });
     const mesh = new THREE.Group();
     this.scene.add(mesh);
-    const shadow = new THREE.Sprite(this.contactShadowMaterial);
-    shadow.scale.set(radius * 2.7, radius * 0.6, 1);
-    shadow.position.set(0, -radius * 0.78, -0.01);
-    shadow.renderOrder = 1;
-    mesh.add(shadow);
     const prize = {
       id: this.prizes.length,
       body: b,
       mesh,
-      shadow,
       type: "pink",
       depthLayer: layer,
-      z: 2.35,
+      z: LAYER_Z[layer],
       scale,
       radius,
       width: radius * 2,
@@ -695,7 +664,7 @@ export class ClawMachine3D {
       stickers: record.stickers || [],
       held: false,
       custom: true,
-      previousPosition: new THREE.Vector3(x, y, 2.35),
+      previousPosition: new THREE.Vector3(x, y, LAYER_Z[layer]),
       previousAngle: 0,
       artAttached: false,
     };
