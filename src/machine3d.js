@@ -3,7 +3,6 @@ import * as CANNON from "cannon-es";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import redGlassArtwork from "../assets/red-glass.png";
 import pinkGlassArtwork from "../assets/pink-glass.png";
-import bunnyArtwork from "../assets/bunny-cgi.png";
 
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -263,16 +262,6 @@ export class ClawMachine3D {
         }
       });
     }
-    loader.load(bunnyArtwork, (texture) => {
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-      const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.025, depthWrite: false, side: THREE.DoubleSide });
-      this.bunnyArtMaterial = material;
-      this.bunnyArtGeometry = new THREE.PlaneGeometry(1.22, 1.22);
-      for (const prize of this.prizes) {
-        if (prize.type === "bunny") this.attachBunnyArt(prize);
-      }
-    });
   }
 
   attachBallArt(prize) {
@@ -287,11 +276,45 @@ export class ClawMachine3D {
   }
 
   attachBunnyArt(prize) {
-    if (!this.bunnyArtMaterial || prize.artAttached) return;
-    const bunny = new THREE.Mesh(this.bunnyArtGeometry, this.bunnyArtMaterial);
-    bunny.renderOrder = 2;
-    prize.mesh.add(bunny);
-    prize.artSprite = bunny;
+    if (prize.artAttached) return;
+    this.bunnyMaterials ||= {
+      fur: new THREE.MeshStandardMaterial({ color: "#f3e6d6", roughness: 0.88 }),
+      lightFur: new THREE.MeshStandardMaterial({ color: "#fff2e5", roughness: 0.9 }),
+      innerEar: new THREE.MeshStandardMaterial({ color: "#e8a7af", roughness: 0.8 }),
+      eyes: new THREE.MeshStandardMaterial({ color: "#171417", roughness: 0.16, metalness: 0.03 }),
+      nose: new THREE.MeshStandardMaterial({ color: "#e994a0", roughness: 0.48 }),
+      glint: new THREE.MeshBasicMaterial({ color: "#fffaf4" }),
+    };
+    this.bunnySphereGeometry ||= new THREE.SphereGeometry(1, 24, 18);
+    const model = new THREE.Group();
+    model.position.y = 0.1;
+    const add = (material, position, scale, rotation = [0, 0, 0]) => {
+      const part = new THREE.Mesh(this.bunnySphereGeometry, material);
+      part.position.set(...position);
+      part.scale.set(...scale);
+      part.rotation.set(...rotation);
+      part.castShadow = true;
+      part.receiveShadow = true;
+      model.add(part);
+      return part;
+    };
+    add(this.bunnyMaterials.fur, [0, -0.13, 0], [0.34, 0.43, 0.3]);
+    add(this.bunnyMaterials.lightFur, [0, 0.36, 0.025], [0.39, 0.37, 0.34]);
+    for (const side of [-1, 1]) {
+      const earRotation = [0, 0, -side * 0.16];
+      add(this.bunnyMaterials.fur, [side * 0.23, 0.76, -0.01], [0.145, 0.42, 0.12], earRotation);
+      add(this.bunnyMaterials.innerEar, [side * 0.23, 0.76, 0.09], [0.075, 0.3, 0.025], earRotation);
+      add(this.bunnyMaterials.fur, [side * 0.32, -0.08, 0.12], [0.14, 0.31, 0.15], [0, 0, side * -0.3]);
+      add(this.bunnyMaterials.lightFur, [side * 0.19, -0.48, 0.13], [0.2, 0.13, 0.23]);
+      add(this.bunnyMaterials.eyes, [side * 0.14, 0.41, 0.337], [0.044, 0.06, 0.036]);
+      add(this.bunnyMaterials.glint, [side * 0.14 - 0.012, 0.433, 0.37], [0.012, 0.016, 0.01]);
+      add(this.bunnyMaterials.lightFur, [side * 0.075, 0.27, 0.34], [0.1, 0.065, 0.055]);
+    }
+    add(this.bunnyMaterials.lightFur, [0, -0.4, -0.28], [0.12, 0.12, 0.12]);
+    add(this.bunnyMaterials.nose, [0, 0.31, 0.405], [0.07, 0.05, 0.04]);
+    prize.mesh.add(model);
+    prize.bunnyModel = model;
+    prize.artSprite = model;
     prize.artAttached = true;
   }
 
@@ -299,7 +322,14 @@ export class ClawMachine3D {
     const addPrize = (index, x, z, y, type, message = "", stickers = []) => {
       const radius = type === "bunny" ? 0.34 : 0.32;
       const body = new CANNON.Body({ mass: type === "bunny" ? 0.48 : 0.42, material: new CANNON.Material("prize"), linearDamping: 0.16, angularDamping: 0.24, allowSleep: true, sleepSpeedLimit: 0.12 });
-      body.addShape(new CANNON.Sphere(radius));
+      if (type === "bunny") {
+        body.addShape(new CANNON.Sphere(0.29), new CANNON.Vec3(0, -0.12, 0));
+        body.addShape(new CANNON.Sphere(0.27), new CANNON.Vec3(0, 0.27, 0));
+        body.addShape(new CANNON.Sphere(0.13), new CANNON.Vec3(-0.17, -0.34, 0.03));
+        body.addShape(new CANNON.Sphere(0.13), new CANNON.Vec3(0.17, -0.34, 0.03));
+      } else {
+        body.addShape(new CANNON.Sphere(radius));
+      }
       body.position.set(x, y, z);
       if (type === "bunny") {
         const pose = rand(index + 4101);
@@ -330,6 +360,7 @@ export class ClawMachine3D {
         renderQuaternion: new THREE.Quaternion(),
       };
       this.prizes.push(prize);
+      if (type === "bunny") this.attachBunnyArt(prize);
       return prize;
     };
     let index = 0;

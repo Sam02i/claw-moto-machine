@@ -1,6 +1,6 @@
 import { ClawMachine3D } from "./machine3d.js";
 import { PrizeBall3D } from "./ball3d.js";
-import bunnyArtwork from "../assets/bunny.png";
+import bunnyArtwork from "../assets/bunny-cgi.png";
 
 const messageComposer = document.getElementById("message-composer");
 const messageForm = document.getElementById("message-form");
