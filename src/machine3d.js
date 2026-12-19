@@ -70,7 +70,7 @@ export class ClawMachine3D {
     this.addPhysicsBounds();
     this.seedPrizes();
     this.loadPrizeArtwork();
-    for (let i = 0; i < 1500; i++) Matter.Engine.update(this.world, 1000 / 60);
+    for (let i = 0; i < 720; i++) Matter.Engine.update(this.world, 1000 / 60);
     for (const prize of this.prizes) {
       prize.previousPosition.set(prize.body.position.x, prize.body.position.y, prize.z);
       prize.previousAngle = prize.body.angle;
@@ -313,9 +313,7 @@ export class ClawMachine3D {
     const material = this.ballArtMaterials?.[prize.type];
     if (!material || prize.artAttached) return;
     const sprite = new THREE.Sprite(material);
-    // The artwork has a transparent safety margin. Let its visible edge reach
-    // the collision silhouette so the settled prizes read as one packed pile.
-    sprite.scale.set(prize.width * 1.38, prize.height * 1.38, 1);
+    sprite.scale.set(prize.width * 1.25, prize.height * 1.25, 1);
     sprite.renderOrder = 2;
     prize.mesh.add(sprite);
     prize.artSprite = sprite;
@@ -326,7 +324,7 @@ export class ClawMachine3D {
     if (!this.bunnyArtMaterial || prize.artAttached) return;
     const sprite = new THREE.Sprite(this.bunnyArtMaterial);
     sprite.position.set(0, 0, 0);
-    sprite.scale.set(prize.width * 1.06, prize.height * 1.06, 1);
+    sprite.scale.set(prize.width * 1.05, prize.height * 1.05, 1);
     sprite.renderOrder = 2;
     prize.mesh.add(sprite);
     prize.artSprite = sprite;
@@ -337,27 +335,25 @@ export class ClawMachine3D {
     const rand = (seed) => { const v = Math.sin(seed * 127.1 + 311.7) * 43758.5453123; return v - Math.floor(v); };
     const messages = ["You are doing better than you think.", "Small steps still move you forward.", "The world is brighter with you in it.", "You have got this.", "You are enough."];
     // Keep a broad bed of prizes under the claw with clear working room above.
-    const total = 38;
+    const total = 29;
     for (let index = 0; index < total; index++) {
       const layer = index % DEPTH_SLICES;
       const scale = LAYER_SCALE[layer];
-      const isBunny = rand(index + 401) < 0.13;
-      // Begin as a loose handful just above the floor. Gravity and contacts
-      // settle them into an uneven mound while leaving working room for the claw.
+      const isBunny = rand(index + 401) < 0.14;
       const x = isBunny
-        ? 95 + rand(index + 11) * 610
-        : 35 + rand(index + 11) * 730;
-      const y = 405 + rand(index + 23) * 55;
+        ? 100 + rand(index + 11) * 600
+        : 40 + rand(index + 11) * 720;
+      const y = 350 + rand(index + 23) * 100;
       const type = isBunny ? "bunny" : (rand(index + 701) < 0.5 ? "pink" : "red");
-      const radius = (0.35 + rand(index + 1401) * 0.08) * scale;
-      const width = isBunny ? (0.82 + rand(index + 1501) * 0.12) * scale : radius * 2;
-      const height = isBunny ? (0.94 + rand(index + 1601) * 0.12) * scale : radius * 2;
+      const radius = 0.42 * scale;
+      const width = isBunny ? 0.82 * scale : radius * 2;
+      const height = isBunny ? 0.94 * scale : radius * 2;
       const category = PRIZE_CATEGORY;
       const bodyOptions = {
-        friction: isBunny ? 0.68 : 0.16,
-        frictionStatic: isBunny ? 0.84 : 0.22,
-        frictionAir: isBunny ? 0.018 : 0.01,
-        restitution: type === "bunny" ? 0.035 : 0.14,
+        friction: isBunny ? 0.72 : 0.48,
+        frictionStatic: isBunny ? 0.88 : 0.65,
+        frictionAir: 0.018,
+        restitution: type === "bunny" ? 0.035 : 0.12,
         density: isBunny ? 0.00125 : 0.00105,
         slop: 0.02,
         sleepThreshold: 48,
@@ -370,10 +366,6 @@ export class ClawMachine3D {
         })
         : Matter.Bodies.circle(x, y, radius * PHYSICS_SCALE, bodyOptions);
       Matter.Body.setAngle(body, (rand(index + 991) - 0.5) * (isBunny ? 0.36 : 0.3));
-      Matter.Body.setVelocity(body, {
-        x: (rand(index + 1701) - 0.5) * 1.8,
-        y: 0.5 + rand(index + 1801) * 0.7,
-      });
       Matter.Composite.add(this.world.world, body);
       const mesh = new THREE.Group();
       this.scene.add(mesh);
