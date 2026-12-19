@@ -159,7 +159,10 @@ export class ClawMachine3D {
   }
 
   buildTrackAndClaw() {
-    const steel = new THREE.MeshStandardMaterial({ color: "#aeb4bc", metalness: 0.86, roughness: 0.24, envMapIntensity: 1.4 });
+    const steel = new THREE.MeshStandardMaterial({ color: "#aeb4bc", metalness: 0.88, roughness: 0.2, envMapIntensity: 1.55 });
+    const brightSteel = new THREE.MeshStandardMaterial({ color: "#e1e4e7", metalness: 0.92, roughness: 0.15, envMapIntensity: 1.7 });
+    const darkSteel = new THREE.MeshStandardMaterial({ color: "#59616a", metalness: 0.86, roughness: 0.27, envMapIntensity: 1.3 });
+    const rubber = new THREE.MeshStandardMaterial({ color: "#30343a", metalness: 0.25, roughness: 0.48 });
     this.track = new THREE.Group();
     this.scene.add(this.track);
     const railGeo = new THREE.CylinderGeometry(0.075, 0.075, 7.5, 20);
@@ -176,39 +179,83 @@ export class ClawMachine3D {
     }
     this.trolley = new THREE.Group();
     this.scene.add(this.trolley);
-    this.box(this.trolley, [0.72, 0.32, 0.62], [0, 0, 0], steel, true);
-    this.box(this.trolley, [0.4, 0.06, 0.44], [0, -0.2, 0], this.material("#555b63", 0.32, 0.68));
+    this.box(this.trolley, [0.72, 0.32, 0.62], [0, 0, 0], darkSteel, true);
+    this.box(this.trolley, [0.66, 0.2, 0.58], [0, 0.02, 0], steel, true);
+    this.box(this.trolley, [0.4, 0.06, 0.44], [0, -0.14, 0], darkSteel);
+    this.box(this.trolley, [0.38, 0.025, 0.35], [0, 0.13, 0], brightSteel);
     const wheelGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.1, 18);
     for (const x of [-0.29, 0.29]) {
-      const wheel = new THREE.Mesh(wheelGeo, this.material("#373b41", 0.28, 0.75));
+      const wheel = new THREE.Mesh(wheelGeo, rubber);
       wheel.rotation.z = Math.PI / 2;
       wheel.position.set(x, 0.12, 0);
       this.trolley.add(wheel);
+      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.108, 16), brightSteel);
+      axle.rotation.z = Math.PI / 2;
+      axle.position.copy(wheel.position);
+      this.trolley.add(axle);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.027, 0.116, 12), darkSteel);
+      hub.rotation.z = Math.PI / 2;
+      hub.position.copy(wheel.position);
+      this.trolley.add(hub);
     }
 
-    this.cable = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 12), steel);
+    // A braided lead with a short spring section gives the hanging assembly a
+    // believable connection to the moving trolley.
+    this.cable = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 1, 12), darkSteel);
     this.scene.add(this.cable);
+    const coilPoints = [];
+    for (let i = 0; i <= 180; i++) {
+      const t = i / 180;
+      const angle = t * Math.PI * 2 * 17;
+      coilPoints.push(new THREE.Vector3(Math.cos(angle) * 0.055, -0.5 + t, Math.sin(angle) * 0.055));
+    }
+    this.cableCoil = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(coilPoints), 420, 0.009, 6, false), brightSteel);
+    this.scene.add(this.cableCoil);
     this.head = new THREE.Group();
     this.scene.add(this.head);
-    const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.42, 32), steel);
+    const socket = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.16, 24), darkSteel);
+    socket.position.y = 0.08;
+    this.head.add(socket);
+    const socketBand = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.022, 10, 28), brightSteel);
+    socketBand.rotation.x = Math.PI / 2;
+    socketBand.position.y = 0.01;
+    this.head.add(socketBand);
+    const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.42, 32), steel);
     housing.castShadow = true;
     housing.position.y = -0.13;
     this.head.add(housing);
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.04, 12, 32), this.material("#d5d9dc", 0.2, 0.8));
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.04, 12, 32), brightSteel);
     collar.rotation.x = Math.PI / 2;
     collar.position.y = -0.25;
     this.head.add(collar);
-    const actuator = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.35, 20), this.material("#626a72", 0.25, 0.75));
+    const lowerBand = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.016, 8, 32), darkSteel);
+    lowerBand.rotation.x = Math.PI / 2;
+    lowerBand.position.y = -0.37;
+    this.head.add(lowerBand);
+    const actuator = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.35, 20), darkSteel);
     actuator.position.y = -0.48;
     this.head.add(actuator);
+    const actuatorSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.075, 24), brightSteel);
+    actuatorSleeve.position.y = -0.47;
+    this.head.add(actuatorSleeve);
+    const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.12, 24), steel);
+    hubCap.position.y = -0.66;
+    this.head.add(hubCap);
 
     this.prongPivots = [];
-    const prongMaterial = new THREE.MeshStandardMaterial({ color: "#c8cdd2", metalness: 0.88, roughness: 0.22, envMapIntensity: 1.6 });
+    const prongMaterial = new THREE.MeshStandardMaterial({ color: "#d7dce0", metalness: 0.92, roughness: 0.17, envMapIntensity: 1.8 });
     for (let index = 0; index < 3; index++) {
       const pivot = new THREE.Group();
       pivot.position.y = -0.48;
       pivot.rotation.y = index * Math.PI * 2 / 3;
       this.head.add(pivot);
+      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.105, 20, 16), brightSteel);
+      shoulder.position.set(0.1, 0.015, 0);
+      pivot.add(shoulder);
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.14, 16), darkSteel);
+      pin.rotation.x = Math.PI / 2;
+      pin.position.set(0.1, 0.015, 0);
+      pivot.add(pin);
       const curve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0.04, 0.02, 0),
         new THREE.Vector3(0.28, -0.14, 0),
@@ -219,9 +266,12 @@ export class ClawMachine3D {
       const arm = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.045, 12, false), prongMaterial);
       arm.castShadow = true;
       pivot.add(arm);
-      const joint = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), steel);
+      const joint = new THREE.Mesh(new THREE.SphereGeometry(0.065, 18, 14), brightSteel);
       joint.position.set(0.27, -0.14, 0);
       pivot.add(joint);
+      const toePad = new THREE.Mesh(new THREE.SphereGeometry(0.047, 14, 12), rubber);
+      toePad.position.set(0.43, -0.87, 0);
+      pivot.add(toePad);
       this.prongPivots.push(pivot);
     }
   }
@@ -764,6 +814,9 @@ export class ClawMachine3D {
     this.cable.position.set(this.clawX, 4.48 - length / 2, this.clawZ);
     this.cable.scale.y = Math.max(0.08, length);
     this.cable.rotation.set(tiltX, 0, tiltZ);
+    this.cableCoil.position.copy(this.cable.position);
+    this.cableCoil.scale.set(1, Math.max(0.08, length), 1);
+    this.cableCoil.rotation.copy(this.cable.rotation);
     this.head.position.set(this.clawX, this.clawY + Math.sin(this.clock * 5) * Math.abs(this.swingX) * 0.06, this.clawZ);
     this.head.rotation.set(tiltX, 0, tiltZ);
     for (let i = 0; i < this.prongPivots.length; i++) {
