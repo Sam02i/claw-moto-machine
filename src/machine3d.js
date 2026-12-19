@@ -1,8 +1,6 @@
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import redGlassArtwork from "../assets/red-glass.png";
-import pinkGlassArtwork from "../assets/pink-glass.png";
 
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -245,33 +243,52 @@ export class ClawMachine3D {
   }
 
   loadPrizeArtwork() {
-    const loader = new THREE.TextureLoader();
-    this.ballArtMaterials = {};
-    const art = [
-      { url: redGlassArtwork, type: "red" },
-      { url: pinkGlassArtwork, type: "pink" },
-    ];
-    for (const item of art) {
-      loader.load(item.url, (texture) => {
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-        const material = new THREE.SpriteMaterial({ map: texture, transparent: true, alphaTest: 0.018, depthWrite: false });
-        this.ballArtMaterials[item.type] = material;
-        for (const prize of this.prizes) {
-          if (prize.type === item.type) this.attachBallArt(prize);
-        }
-      });
+    const glass = (color, tint) => new THREE.MeshPhysicalMaterial({
+      color,
+      metalness: 0.06,
+      roughness: 0.075,
+      clearcoat: 1,
+      clearcoatRoughness: 0.035,
+      transmission: 0.04,
+      thickness: 0.55,
+      ior: 1.48,
+      attenuationColor: tint,
+      attenuationDistance: 0.48,
+      envMapIntensity: 1.6,
+      toneMapped: false,
+    });
+    this.ballArtMaterials = {
+      red: {
+        shell: glass("#c60022", "#780012"),
+        core: new THREE.MeshPhysicalMaterial({ color: "#7f0013", roughness: 0.18, metalness: 0.04, clearcoat: 0.9, clearcoatRoughness: 0.08, toneMapped: false }),
+      },
+      pink: {
+        shell: glass("#e05da4", "#b73776"),
+        core: new THREE.MeshPhysicalMaterial({ color: "#ad286c", roughness: 0.17, metalness: 0.03, clearcoat: 0.95, clearcoatRoughness: 0.07, toneMapped: false }),
+      },
+    };
+    this.ballSphereGeometry ||= new THREE.SphereGeometry(1, 32, 24);
+    for (const prize of this.prizes) {
+      if (prize.type === "red" || prize.type === "pink") this.attachBallArt(prize);
     }
   }
 
   attachBallArt(prize) {
-    const material = this.ballArtMaterials?.[prize.type];
-    if (!material || prize.artAttached) return;
-    const sprite = new THREE.Sprite(material);
-    sprite.scale.set(prize.radius * 2.04, prize.radius * 2.04, 1);
-    sprite.renderOrder = 2;
-    prize.mesh.add(sprite);
-    prize.artSprite = sprite;
+    const materials = this.ballArtMaterials?.[prize.type];
+    if (!materials || prize.artAttached) return;
+    this.ballSphereGeometry ||= new THREE.SphereGeometry(1, 32, 24);
+    const ball = new THREE.Group();
+    const core = new THREE.Mesh(this.ballSphereGeometry, materials.core);
+    core.scale.setScalar(0.73);
+    core.castShadow = true;
+    core.receiveShadow = true;
+    const shell = new THREE.Mesh(this.ballSphereGeometry, materials.shell);
+    shell.castShadow = true;
+    shell.receiveShadow = true;
+    ball.add(core, shell);
+    ball.scale.setScalar(prize.radius);
+    prize.mesh.add(ball);
+    prize.artSprite = ball;
     prize.artAttached = true;
   }
 
