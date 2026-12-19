@@ -744,12 +744,9 @@ export class ClawMachine3D {
         prize.mesh.scale.setScalar(prize.scale);
       }
     }
-    const depthOrder = [...this.prizes].sort((a, b) =>
-      this.camera.position.distanceToSquared(b.mesh.position) - this.camera.position.distanceToSquared(a.mesh.position),
-    );
-    depthOrder.forEach((prize, index) => {
-      if (prize.artSprite) prize.artSprite.renderOrder = 10 + index;
-    });
+    // Leave prize draw order to Three.js depth testing. Forcing a per-frame
+    // renderOrder on the glass spheres makes rear prizes paint over nearer
+    // ones as the camera or pile moves, which looks like flicker/merging.
   }
 
   removePrize(prize) {
