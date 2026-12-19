@@ -594,10 +594,12 @@ export class ClawMachine3D {
       if (this.pendingCapture) {
         const catchProgress = smooth(clamp((this.closeElapsed - 0.07) / 0.27, 0, 1));
         const body = this.pendingCapture.body;
+        const headRotation = new THREE.Euler(this.swingZ, 0, -this.swingX);
+        const localHold = new THREE.Vector3(0, -1.04, 0).applyEuler(headRotation);
         body.position.set(
-          THREE.MathUtils.lerp(this.captureStart.x, this.clawX, catchProgress),
-          THREE.MathUtils.lerp(this.captureStart.y, this.clawY - 1.04, catchProgress),
-          THREE.MathUtils.lerp(this.captureStart.z, this.clawZ, catchProgress),
+          THREE.MathUtils.lerp(this.captureStart.x, this.clawX + localHold.x, catchProgress),
+          THREE.MathUtils.lerp(this.captureStart.y, this.clawY + localHold.y, catchProgress),
+          THREE.MathUtils.lerp(this.captureStart.z, this.clawZ + localHold.z, catchProgress),
         );
       }
       if (this.closeElapsed >= 0.34) {
@@ -709,9 +711,15 @@ export class ClawMachine3D {
     }
     if (this.captured) {
       const p = this.captured.body;
-      p.position.set(this.clawX + this.carryOffset.x, this.clawY - 0.92 + this.carryOffset.y, this.clawZ + this.carryOffset.z);
-      p.velocity.set(this.velocityX + this.swingVX * 0.35, 0, this.velocityZ + this.swingVZ * 0.35);
-      p.quaternion.setFromEuler(this.swingZ * 0.72, this.clock * 0.95, this.swingX * 0.68);
+      const headRotation = new THREE.Euler(this.swingZ, 0, -this.swingX);
+      const localHold = new THREE.Vector3(this.carryOffset.x, -0.92 + this.carryOffset.y, this.carryOffset.z).applyEuler(headRotation);
+      p.position.set(
+        this.head.position.x + localHold.x,
+        this.head.position.y + localHold.y,
+        this.head.position.z + localHold.z,
+      );
+      p.velocity.set(this.velocityX + this.swingVX * 1.04, 0, this.velocityZ + this.swingVZ * 1.04);
+      p.quaternion.setFromEuler(this.swingZ, this.clock * 0.95, -this.swingX);
     }
   }
 
