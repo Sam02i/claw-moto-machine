@@ -62,7 +62,9 @@ export class ClawMachine3D {
     this.addPhysicsBounds();
     this.seedPrizes();
     this.loadPrizeArtwork();
-    for (let i = 0; i < 180; i++) this.world.step(1 / 60);
+    // Let the full pit settle before the first frame so prizes don't appear
+    // suspended above the pile after a fresh load.
+    for (let i = 0; i < 480; i++) this.world.step(1 / 60);
     for (const prize of this.prizes) {
       prize.previousPosition.set(prize.body.position.x, prize.body.position.y, prize.body.position.z);
       prize.previousQuaternion.set(prize.body.quaternion.x, prize.body.quaternion.y, prize.body.quaternion.z, prize.body.quaternion.w);
@@ -343,7 +345,7 @@ export class ClawMachine3D {
       const x = -3.35 + rand(i + 2422) * 6.7;
       const z = -2.05 + rand(i + 2533) * 4.1;
       const type = rand(i + 2999) < 0.5 ? "pink" : "red";
-      addPrize(index++, x, z, 2.25 + rand(i + 2444) * 0.35, type, "You have got this.", []);
+      addPrize(index++, x, z, 1.95 + rand(i + 2444) * 0.18, type, "You have got this.", []);
     }
   }
 
