@@ -258,35 +258,25 @@ export class ClawMachine3D {
       toneMapped: false,
     });
     this.ballArtMaterials = {
-      red: {
-        shell: glass("#c60022", "#780012"),
-        core: new THREE.MeshPhysicalMaterial({ color: "#7f0013", roughness: 0.18, metalness: 0.04, clearcoat: 0.9, clearcoatRoughness: 0.08, toneMapped: false }),
-      },
-      pink: {
-        shell: glass("#e05da4", "#b73776"),
-        core: new THREE.MeshPhysicalMaterial({ color: "#ad286c", roughness: 0.17, metalness: 0.03, clearcoat: 0.95, clearcoatRoughness: 0.07, toneMapped: false }),
-      },
+      red: glass("#c60022", "#780012"),
+      pink: glass("#e05da4", "#b73776"),
+      peach: glass("#f07855", "#a8321c"),
+      amber: glass("#d67c12", "#8a4207"),
     };
     this.ballSphereGeometry ||= new THREE.SphereGeometry(1, 32, 24);
     for (const prize of this.prizes) {
-      if (prize.type === "red" || prize.type === "pink") this.attachBallArt(prize);
+      if (prize.type !== "bunny") this.attachBallArt(prize);
     }
   }
 
   attachBallArt(prize) {
-    const materials = this.ballArtMaterials?.[prize.type];
-    if (!materials || prize.artAttached) return;
+    const material = this.ballArtMaterials?.[prize.type];
+    if (!material || prize.artAttached) return;
     this.ballSphereGeometry ||= new THREE.SphereGeometry(1, 32, 24);
-    const ball = new THREE.Group();
-    const core = new THREE.Mesh(this.ballSphereGeometry, materials.core);
-    core.scale.setScalar(0.73);
-    core.castShadow = true;
-    core.receiveShadow = true;
-    const shell = new THREE.Mesh(this.ballSphereGeometry, materials.shell);
-    shell.castShadow = true;
-    shell.receiveShadow = true;
-    ball.add(core, shell);
+    const ball = new THREE.Mesh(this.ballSphereGeometry, material);
     ball.scale.setScalar(prize.radius);
+    ball.castShadow = true;
+    ball.receiveShadow = true;
     prize.mesh.add(ball);
     prize.artSprite = ball;
     prize.artAttached = true;
@@ -382,13 +372,17 @@ export class ClawMachine3D {
     };
     let index = 0;
     const rand = (seed) => { const v = Math.sin(seed * 127.1 + 311.7) * 43758.5453123; return v - Math.floor(v); };
+    const ballType = (seed) => {
+      const color = rand(seed);
+      return color < 0.3 ? "pink" : color < 0.56 ? "red" : color < 0.8 ? "peach" : "amber";
+    };
     // Close packed staggered rows. A second partial layer settles into the spaces.
     for (let row = 0; row < 8; row++) {
       for (let col = 0; col < 12; col++) {
         const x = -3.47 + col * 0.63 + (row % 2) * 0.31 + (rand(index + 2) - 0.5) * 0.035;
         const z = -2.2 + row * 0.63 + (rand(index + 5) - 0.5) * 0.035;
         if (x > 3.7 || rand(index + 19) < 0.04) { index++; continue; }
-        const type = rand(index + 401) < 0.12 ? "bunny" : (rand(index + 701) < 0.5 ? "pink" : "red");
+        const type = rand(index + 401) < 0.12 ? "bunny" : ballType(index + 701);
         const msg = type === "bunny" ? "" : ["You are doing better than you think.", "Small steps still move you forward.", "The world is brighter with you in it."][index % 3];
         addPrize(index++, x, z, 0.45 + rand(index + 9) * 0.06, type, msg, []);
       }
@@ -396,13 +390,13 @@ export class ClawMachine3D {
     for (let i = 0; i < 66; i++) {
       const x = -3.35 + rand(i + 222) * 6.7;
       const z = -2.05 + rand(i + 333) * 4.1;
-      const type = rand(i + 888) < 0.12 ? "bunny" : (rand(i + 999) < 0.5 ? "pink" : "red");
+      const type = rand(i + 888) < 0.12 ? "bunny" : ballType(i + 999);
       addPrize(index++, x, z, 1.12 + rand(i + 444) * 0.24, type, type === "bunny" ? "" : "You have got this.", []);
     }
     for (let i = 0; i < 28; i++) {
       const x = -3.1 + rand(i + 1422) * 6.2;
       const z = -1.8 + rand(i + 1533) * 3.6;
-      const type = rand(i + 1888) < 0.1 ? "bunny" : (rand(i + 1999) < 0.5 ? "pink" : "red");
+      const type = rand(i + 1888) < 0.1 ? "bunny" : ballType(i + 1999);
       addPrize(index++, x, z, 1.85 + rand(i + 1444) * 0.18, type, type === "bunny" ? "" : "You are enough.", []);
     }
     // Add roughly half the existing ball stock as another loose drop layer.
@@ -410,7 +404,7 @@ export class ClawMachine3D {
     for (let i = 0; i < 80; i++) {
       const x = -3.35 + rand(i + 2422) * 6.7;
       const z = -2.05 + rand(i + 2533) * 4.1;
-      const type = rand(i + 2999) < 0.5 ? "pink" : "red";
+      const type = ballType(i + 2999);
       addPrize(index++, x, z, 1.52 + rand(i + 2444) * 0.18, type, "You have got this.", []);
     }
   }
