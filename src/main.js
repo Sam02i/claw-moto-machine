@@ -11,6 +11,7 @@ const editorStickersLayer = document.getElementById("editor-stickers");
 const revealStickersLayer = document.getElementById("reveal-stickers");
 const addMessageButton = document.getElementById("add-message-ball");
 const soundToggle = document.getElementById("sound-toggle");
+const gameStatus = document.getElementById("game-status");
 const prizeReveal = document.getElementById("prize-reveal");
 const bunnyReveal = document.getElementById("bunny-reveal");
 bunnyReveal.querySelector("img").src = bunnyArtwork;
@@ -168,7 +169,12 @@ function reflectSoundState(enabled) {
   soundToggle.textContent = enabled ? "♫ SOUND ON" : "♫ SOUND OFF";
 }
 
-const machine = new ClawMachine3D(document.getElementById("machine-3d"), handlePrizeDrop, reflectSoundState);
+function reflectGameStatus(status) {
+  gameStatus.textContent = status;
+  gameStatus.dataset.status = status.toLowerCase();
+}
+
+const machine = new ClawMachine3D(document.getElementById("machine-3d"), handlePrizeDrop, reflectSoundState, reflectGameStatus);
 soundToggle.addEventListener("click", () => machine.toggleSound());
 const savedMessageBalls = readSavedMessageBalls();
 for (const record of savedMessageBalls) machine.addCustomPrize(record);
