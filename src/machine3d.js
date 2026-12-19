@@ -345,7 +345,7 @@ export class ClawMachine3D {
       const x = -3.35 + rand(i + 2422) * 6.7;
       const z = -2.05 + rand(i + 2533) * 4.1;
       const type = rand(i + 2999) < 0.5 ? "pink" : "red";
-      addPrize(index++, x, z, 1.95 + rand(i + 2444) * 0.18, type, "You have got this.", []);
+      addPrize(index++, x, z, 1.52 + rand(i + 2444) * 0.18, type, "You have got this.", []);
     }
   }
 
