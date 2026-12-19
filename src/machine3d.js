@@ -235,8 +235,10 @@ export class ClawMachine3D {
       this.world.addBody(body);
     };
     add([4, 0.1, 2.9], [0, -0.1, 0]);
-    add([0.12, 2.5, 2.9], [-4, 2.35, 0]);
-    add([0.12, 2.5, 2.9], [4, 2.35, 0]);
+    // Keep the physical faces just inside the visible side glazing so prize
+    // meshes and the claw cannot visually pass through the cabinet sides.
+    add([0.1, 2.5, 2.9], [-3.99, 2.35, 0]);
+    add([0.1, 2.5, 2.9], [3.99, 2.35, 0]);
     add([4, 2.5, 0.12], [0, 2.35, -2.9]);
     // Front stop is split so the right-hand prize outlet remains open.
     add([3.88, 0.28, 0.1], [0, 0.22, 2.82]);
@@ -334,6 +336,12 @@ export class ClawMachine3D {
         body.addShape(new CANNON.Sphere(0.27), new CANNON.Vec3(0, 0.27, 0));
         body.addShape(new CANNON.Sphere(0.13), new CANNON.Vec3(-0.17, -0.34, 0.03));
         body.addShape(new CANNON.Sphere(0.13), new CANNON.Vec3(0.17, -0.34, 0.03));
+        // The visible bunny has wide arms and long ears. Include both in its
+        // collision shape so the soft-looking artwork cannot sink into a wall.
+        body.addShape(new CANNON.Sphere(0.17), new CANNON.Vec3(-0.3, -0.08, 0.08));
+        body.addShape(new CANNON.Sphere(0.17), new CANNON.Vec3(0.3, -0.08, 0.08));
+        body.addShape(new CANNON.Box(new CANNON.Vec3(0.13, 0.36, 0.11)), new CANNON.Vec3(-0.19, 0.63, 0));
+        body.addShape(new CANNON.Box(new CANNON.Vec3(0.13, 0.36, 0.11)), new CANNON.Vec3(0.19, 0.63, 0));
       } else {
         body.addShape(new CANNON.Sphere(radius));
       }
@@ -381,7 +389,7 @@ export class ClawMachine3D {
       for (let col = 0; col < 12; col++) {
         const x = -3.47 + col * 0.63 + (row % 2) * 0.31 + (rand(index + 2) - 0.5) * 0.035;
         const z = -2.2 + row * 0.63 + (rand(index + 5) - 0.5) * 0.035;
-        if (x > 3.7 || rand(index + 19) < 0.04) { index++; continue; }
+        if (x > 3.43 || rand(index + 19) < 0.04) { index++; continue; }
         const type = rand(index + 401) < 0.12 ? "bunny" : ballType(index + 701);
         const msg = type === "bunny" ? "" : ["You are doing better than you think.", "Small steps still move you forward.", "The world is brighter with you in it."][index % 3];
         addPrize(index++, x, z, 0.45 + rand(index + 9) * 0.06, type, msg, []);
@@ -635,8 +643,10 @@ export class ClawMachine3D {
     this.velocityX += (movingX * 3.8 - this.velocityX) * Math.min(1, dt * 4.8);
     this.velocityZ += (movingZ * 3.1 - this.velocityZ) * Math.min(1, dt * 4.4);
     if (this.mode !== "delivering") {
-      this.clawX = clamp(this.clawX + this.velocityX * dt, -3.48, 3.48);
-      this.clawZ = clamp(this.clawZ + this.velocityZ * dt, -2.24, 2.24);
+      // The open claw spans roughly 0.55 units beyond its carriage center.
+      // Reserve that clearance from the walls and from front/back glazing.
+      this.clawX = clamp(this.clawX + this.velocityX * dt, -3.0, 3.0);
+      this.clawZ = clamp(this.clawZ + this.velocityZ * dt, -2.0, 2.0);
     }
     if (this.mode === "idle" || this.mode === "closing") {
       if (this.keys.has("arrowdown")) this.clawY = Math.max(1.72, this.clawY - 2.3 * dt);
@@ -671,7 +681,7 @@ export class ClawMachine3D {
     } else if (this.mode === "idle") this.prongOpen = Math.min(1, this.prongOpen + dt * 3);
     if (this.mode === "delivering") {
       this.clawY = Math.min(4.32, this.clawY + 2.4 * dt);
-      const dx = 3.15 - this.clawX, dz = 2.2 - this.clawZ;
+      const dx = 2.95 - this.clawX, dz = 2.0 - this.clawZ;
       this.clawX += clamp(dx, -2.35 * dt, 2.35 * dt);
       this.clawZ += clamp(dz, -2.0 * dt, 2.0 * dt);
       if (Math.abs(dx) < 0.06 && Math.abs(dz) < 0.06) {
