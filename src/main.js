@@ -10,7 +10,6 @@ const receiptEditor = document.getElementById("receipt-editor");
 const editorStickersLayer = document.getElementById("editor-stickers");
 const revealStickersLayer = document.getElementById("reveal-stickers");
 const addMessageButton = document.getElementById("add-message-ball");
-const soundToggle = document.getElementById("sound-toggle");
 const prizeReveal = document.getElementById("prize-reveal");
 const bunnyReveal = document.getElementById("bunny-reveal");
 bunnyReveal.querySelector("img").src = bunnyArtwork;
@@ -162,26 +161,21 @@ function saveMessageBalls(records) {
   catch { /* The in-memory prize remains playable if storage is unavailable. */ }
 }
 
-function reflectSoundState(enabled) {
-  soundToggle.setAttribute("aria-pressed", String(enabled));
-  soundToggle.setAttribute("aria-label", enabled ? "Turn machine sounds off" : "Turn machine sounds on");
-  soundToggle.textContent = enabled ? "♫ SOUND ON" : "♫ SOUND OFF";
-}
-
-const machine = new ClawMachine3D(document.getElementById("machine-3d"), handlePrizeDrop, reflectSoundState);
-soundToggle.addEventListener("click", () => machine.toggleSound());
+const machine = new ClawMachine3D(document.getElementById("machine-3d"), handlePrizeDrop);
 const savedMessageBalls = readSavedMessageBalls();
 for (const record of savedMessageBalls) machine.addCustomPrize(record);
 
 function showMessageBall(prize) {
   revealedMessage.textContent = prize.message || DEFAULT_MESSAGES[prize.id % DEFAULT_MESSAGES.length];
   renderRevealStickers(prize.stickers || []);
-  ball3d.setColor(prize.type === "red" ? "red" : "pink");
+  ball3d.setColor(prize.type);
+  ball3d.setMessage(revealedMessage.textContent);
   ball3d.resetRotation();
   passForwardButton.textContent = "PASS IT FORWARD";
   ballPointer = null;
   lastBallTap = 0;
   prizeReveal.classList.remove("is-opening", "is-open");
+  prizeReveal.classList.remove("is-uncrumpling");
   receiptPaper.classList.remove("unfolded");
   prizeReveal.hidden = false;
   ball3d.resize();
@@ -207,8 +201,10 @@ function handlePrizeDrop(prize) {
 function openBallReceipt() {
   if (prizeReveal.hidden || prizeReveal.classList.contains("is-open") || prizeReveal.classList.contains("is-opening")) return;
   prizeReveal.classList.add("is-opening");
+  prizeReveal.classList.add("is-uncrumpling");
   ball3d.open(() => {
     prizeReveal.classList.remove("is-opening");
+    prizeReveal.classList.remove("is-uncrumpling");
     prizeReveal.classList.add("is-open");
     receiptPaper.classList.add("unfolded");
   });
@@ -221,6 +217,7 @@ function closeNoteDialogs() {
   bunnyReveal.hidden = true;
   bunnyReveal.classList.remove("is-leaving");
   prizeReveal.classList.remove("is-opening", "is-open");
+  prizeReveal.classList.remove("is-uncrumpling");
   receiptPaper.classList.remove("unfolded");
   ballView.classList.remove("is-dragging");
   ballPointer = null;
@@ -287,8 +284,8 @@ messageForm.addEventListener("submit", (event) => {
   editorStickers = [];
   renderEditorStickers();
   closeNoteDialogs();
-  addMessageButton.textContent = "✓ Message ball added";
-  window.setTimeout(() => { addMessageButton.textContent = "＋ Add a message ball"; }, 1800);
+  addMessageButton.textContent = "✓ MESSAGE BALL ADDED";
+  window.setTimeout(() => { addMessageButton.textContent = "＋ MAKE A MESSAGE BALL"; }, 1800);
 });
 
 passForwardButton.addEventListener("click", async () => {
