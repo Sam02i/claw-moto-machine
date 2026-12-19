@@ -266,8 +266,9 @@ export class ClawMachine3D {
     loader.load(bunnyArtwork, (texture) => {
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-      const material = new THREE.SpriteMaterial({ map: texture, transparent: true, alphaTest: 0.025, depthWrite: false });
+      const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.025, depthWrite: false, side: THREE.DoubleSide });
       this.bunnyArtMaterial = material;
+      this.bunnyArtGeometry = new THREE.PlaneGeometry(1.22, 1.22);
       for (const prize of this.prizes) {
         if (prize.type === "bunny") this.attachBunnyArt(prize);
       }
@@ -287,12 +288,10 @@ export class ClawMachine3D {
 
   attachBunnyArt(prize) {
     if (!this.bunnyArtMaterial || prize.artAttached) return;
-    const sprite = new THREE.Sprite(this.bunnyArtMaterial);
-    sprite.position.set(0, 0, 0);
-    sprite.scale.set(1.22, 1.22, 1);
-    sprite.renderOrder = 2;
-    prize.mesh.add(sprite);
-    prize.artSprite = sprite;
+    const bunny = new THREE.Mesh(this.bunnyArtGeometry, this.bunnyArtMaterial);
+    bunny.renderOrder = 2;
+    prize.mesh.add(bunny);
+    prize.artSprite = bunny;
     prize.artAttached = true;
   }
 
@@ -302,7 +301,24 @@ export class ClawMachine3D {
       const body = new CANNON.Body({ mass: type === "bunny" ? 0.48 : 0.42, material: new CANNON.Material("prize"), linearDamping: 0.16, angularDamping: 0.24, allowSleep: true, sleepSpeedLimit: 0.12 });
       body.addShape(new CANNON.Sphere(radius));
       body.position.set(x, y, z);
-      body.angularVelocity.set(0, 0, 0);
+      if (type === "bunny") {
+        const pose = rand(index + 4101);
+        const roll = pose < 0.2 ? 0 : pose < 0.58 ? Math.PI / 2 : pose < 0.82 ? Math.PI : Math.PI * 1.5;
+        body.quaternion.setFromEuler(
+          (rand(index + 4201) - 0.5) * 0.7,
+          (rand(index + 4301) - 0.5) * 0.55,
+          roll + (rand(index + 4401) - 0.5) * 0.32,
+        );
+        // Let the plushes tumble a little as they drop, then settle in varied
+        // side, back, and upright poses instead of lining up like figurines.
+        body.angularVelocity.set(
+          (rand(index + 4501) - 0.5) * 0.55,
+          (rand(index + 4601) - 0.5) * 0.35,
+          (rand(index + 4701) - 0.5) * 0.65,
+        );
+      } else {
+        body.angularVelocity.set(0, 0, 0);
+      }
       this.world.addBody(body);
       const mesh = new THREE.Group();
       this.scene.add(mesh);
